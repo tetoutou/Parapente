@@ -23,6 +23,9 @@ Les positions des décollages et atterrissages sont approximatives.
 
 ## Installer
 
+**[Télécharger parapente-0.1.apk](https://github.com/tetoutou/Parapente/raw/main/apk/parapente-0.1.apk)**
+
+Autre possibilité, pour la toute dernière version :
 Onglet **Actions** du dépôt → dernier lancement « APK » → `parapente-apk`, à décompresser,
 puis ouvrir `app-debug.apk` sur le téléphone (autoriser l'installation d'applications inconnues).
 Android 8 minimum. Il s'agit d'une version de test : désinstaller l'ancienne avant d'en installer
