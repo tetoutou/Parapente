@@ -52,13 +52,18 @@ export function step(p, input, air, dt, random = Math.random) {
   const sym = Math.min(left, right), mean = (left + right) / 2, diff = right - left;
   p.t += dt;
 
-  // Tangage : freiner cabre la voile, relâcher la fait avancer.
+  // Tangage : le pilote est un pendule sous la voile. Freiner la cabre, relâcher la fait
+  // plonger ; entrer dans une ascendance la retient en arrière, en sortir la fait avancer.
   const rate = (mean - p.left / 2 - p.right / 2) / dt;
-  p.pitchRate += (mean - (p.left + p.right) / 2) * 1.6 - (accel - p.accel) * 0.8;
+  p.pitchRate += (mean - (p.left + p.right) / 2) * 1.5 - (accel - p.accel) * 0.7;
   p.left = left; p.right = right; p.accel = accel;
-  const damping = 0.3 + mean * 0.9;
-  p.pitchRate += (-6.8 * p.pitch - 2 * damping * 2.6 * p.pitchRate) * dt;
-  p.pitch = clamp(p.pitch + p.pitchRate * dt, -0.9, 0.8);
+  if (p.lastLift !== undefined) p.pitchRate += clamp(air.lift - p.lastLift, -0.4, 0.4) * 0.3;
+  p.lastLift = air.lift;
+  const rough = air.turbulence || 0;
+  const rest = 0.1 * sym - 0.13 * accel;
+  p.pitchRate += (3.6 * (rest - p.pitch) - 2 * (0.13 + 0.45 * mean) * 1.9 * p.pitchRate
+    + rough * 1.6 * Math.sin(p.t * 2.3) * Math.sin(p.t * 0.83)) * dt;
+  p.pitch = clamp(p.pitch + p.pitchRate * dt, -1, 0.9);
 
   // Arrondi : tirer vite sur les freins convertit la vitesse en portance.
   if (rate > 0.3 && !p.stalled && !p.spin) p.flare = Math.min(1.2, p.flare + rate * dt * 1.6 * (p.speed / TRIM));
@@ -128,9 +133,13 @@ export function step(p, input, air, dt, random = Math.random) {
     p.stalled = false;
   }
 
-  // Roulis pendulaire : le pilote balance sous la voile.
-  p.bankRate += (7 * (bankTarget - p.bank) - 3.4 * p.bankRate) * dt;
-  p.bank = clamp(p.bank + p.bankRate * dt, -1.25, 1.25);
+  // Roulis : pendule peu amorti, qu'on peut amplifier en freinant en rythme (wing-overs).
+  // Une aile portée plus que l'autre fait aussi basculer.
+  const zeta = 0.2 + 0.45 * p.spiral;
+  p.bankRate += (4.4 * (bankTarget - p.bank) - 2 * zeta * 2.1 * p.bankRate
+    - clamp(air.roll || 0, -3, 3) * 0.55
+    + rough * 1.8 * Math.sin(p.t * 3.1 + 1) * Math.sin(p.t * 1.13)) * dt;
+  p.bank = clamp(p.bank + p.bankRate * dt, -1.35, 1.35);
   p.speed = approach(p.speed, Math.max(0, speed), 1.4, dt);
 
   const cos = Math.cos(Math.min(Math.abs(p.bank), 1.1));
@@ -188,7 +197,7 @@ export function thermalLift(x, y, z, ground, weather, wind) {
  * Air au point donné : vent, ascendance (thermique + pente) et turbulence.
  * heightAt(x, z) renvoie l'altitude du sol en mètres.
  */
-export function airAt(x, y, z, t, weather, heightAt) {
+export function airAt(x, y, z, t, weather, heightAt, heading = 0) {
   const wind = windVector(weather.windFrom, weather.windSpeed);
   const ground = heightAt(x, z);
   const agl = Math.max(0, y - ground);
@@ -203,12 +212,17 @@ export function airAt(x, y, z, t, weather, heightAt) {
   const lee = clamp(-slope / 2, 0, 1) * Math.exp(-agl / 300);
   const gust = Math.sin(t * 1.7 + x / 37) * Math.sin(t * 0.9 + z / 53);
   const thermal = thermalLift(x, y, z, ground, weather, wind);
+  // Différence d'ascendance entre les deux bouts d'aile (droit moins gauche).
+  const rx = Math.cos(heading) * 9, rz = Math.sin(heading) * 9;
+  const roll = (thermalLift(x + rx, y, z + rz, ground, weather, wind)
+    - thermalLift(x - rx, y, z - rz, ground, weather, wind)) * 5;
   const turbulence = clamp(lee * 1.4 + (weather.windSpeed > 7 ? 0.15 : 0) + Math.max(0, thermal - 2.5) * 0.12, 0, 1);
   return {
     wx: wind.x * gradient * (1 + 0.15 * gust),
     wz: wind.z * gradient * (1 + 0.15 * gust),
     lift: ridge + thermal + gust * (0.15 + turbulence * 1.2),
     turbulence,
+    roll,
   };
 }
 

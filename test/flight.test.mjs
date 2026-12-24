@@ -107,3 +107,28 @@ test('les oreilles augmentent la chute', () => {
   const p = fly(createPilot(0, 1000, 0, 0), { ears: true }, 10);
   assert.ok(p.vy < -2.2 && p.vy > -3);
 });
+
+const sample = (p, input, seconds, key) => {
+  const out = [];
+  for (let i = 0; i < seconds * 60; i++) { step(p, input, calm, 1 / 60, () => 1); out.push(p[key]); }
+  return out;
+};
+
+test('tangage : relâcher les freins fait osciller la voile d\'avant en arrière', () => {
+  const p = fly(createPilot(0, 1000, 0, 0), { left: 0.6, right: 0.6 }, 10);
+  const pitch = sample(p, {}, 6, 'pitch');
+  assert.ok(Math.min(...pitch) < -0.2 && Math.max(...pitch.slice(90)) > 0.08);
+});
+
+test('roulis : freiner en rythme amplifie le balancement', () => {
+  const p = createPilot(0, 1000, 0, 0);
+  const peak = input => Math.max(...sample(p, input, 1.5, 'bank').map(Math.abs));
+  const first = peak({ right: 0.6 });
+  for (let i = 0; i < 4; i++) { peak({ left: 0.6 }); peak({ right: 0.6 }); }
+  assert.ok(peak({ left: 0.6 }) > first * 1.3);
+});
+
+test('une ascendance sous l\'aile droite fait basculer vers la gauche', () => {
+  const p = fly(createPilot(0, 1000, 0, 0), {}, 2, { ...calm, roll: 2 });
+  assert.ok(p.bank < -0.1);
+});

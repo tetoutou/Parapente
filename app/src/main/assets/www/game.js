@@ -279,6 +279,8 @@ function hud(air, agl) {
   $('speed').textContent = Math.round(Math.hypot(pilot.vx, pilot.vz) * 3.6);
   $('wind').textContent = Math.round(weather.windSpeed * 3.6);
   $('distance').textContent = (stats.distance / 1000).toFixed(2);
+  $('roll').textContent = Math.round(pilot.bank * 180 / Math.PI);
+  $('pitch').textContent = Math.round(pilot.pitch * 180 / Math.PI);
   $('fromStart').textContent = (Math.hypot(pilot.x - stats.x, pilot.z - stats.z) / 1000).toFixed(2);
   arrow($('windArrow'), air.wx, air.wz);
   if (target) {
@@ -314,12 +316,16 @@ function hud(air, agl) {
 function updateCamera(dt) {
   const dir = headingVector(pilot.heading);
   camDir.lerp(new THREE.Vector3(dir.x, 0, dir.z), 1 - Math.exp(-2.5 * dt)).normalize();
-  const p = glider.position;
-  if (cameraMode === 1) {          // vue pilote
-    camera.position.set(p.x + dir.x * 0.25, p.y + 0.75, p.z + dir.z * 0.25);
-    camera.lookAt(p.x + dir.x * 20, p.y - 2, p.z + dir.z * 20);
+  if (cameraMode === 1) {          // vue pilote : l'horizon suit le tangage et le roulis
+    const q = glider.quaternion;
+    camera.position.set(0, 0.75, -0.2).applyQuaternion(q).add(glider.position);
+    camera.up.set(0, 1, 0).applyQuaternion(q);
+    camera.lookAt(new THREE.Vector3(0, -2.2, -20).applyQuaternion(q).add(glider.position));
     return;
   }
+  const p = new THREE.Vector3(pilot.x, pilot.y, pilot.z);
+  // La vue extérieure penche un peu avec la voile.
+  camera.up.set(0, 1, 0).applyAxisAngle(camDir, pilot.bank * 0.18);
   const back = cameraMode === 2 ? 45 : 12;
   const want = new THREE.Vector3(p.x, p.y + 6 + back * 0.4, p.z).addScaledVector(camDir, -back);
   want.y = Math.max(want.y, height(want.x, want.z) + 3);
@@ -327,6 +333,7 @@ function updateCamera(dt) {
   camera.lookAt(p.x + camDir.x * 30, p.y - 4, p.z + camDir.z * 30);
 }
 
+const PIVOT = 4.5;
 let last = performance.now(), terrainTimer = 0;
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
@@ -343,7 +350,7 @@ function frame(now) {
     if (done) begin();
   }
   if (state === 'flying') {
-    const air = airAt(pilot.x, pilot.y, pilot.z, pilot.t, weather, height);
+    const air = airAt(pilot.x, pilot.y, pilot.z, pilot.t, weather, height, pilot.heading);
     const c = controls();
     const px = pilot.x, pz = pilot.z;
     step(pilot, c, air, dt);
@@ -361,8 +368,10 @@ function frame(now) {
     if (agl <= 0) finish();
   }
   if (pilot && state !== 'loading' && state !== 'menu') {
-    glider.position.set(pilot.x, pilot.y, pilot.z);
-    glider.rotation.set(0, -pilot.heading, -pilot.bank, 'YXZ');
+    // L'ensemble bascule autour d'un point situé sous la voile : le pilote balance.
+    glider.rotation.set(pilot.pitch * 0.6, -pilot.heading, -pilot.bank, 'YXZ');
+    const swing = new THREE.Vector3(0, PIVOT, 0).applyQuaternion(glider.quaternion);
+    glider.position.set(pilot.x, pilot.y + PIVOT, pilot.z).sub(swing);
     updateCamera(dt);
   }
   sky.position.copy(camera.position);

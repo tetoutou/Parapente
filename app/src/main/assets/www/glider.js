@@ -467,7 +467,7 @@ export function createGlider() {
     pose.front += ((front ? 1 : 0) - pose.front) * 0.15;
     pose.stall += ((stall ? 1 : 0) - pose.stall) * 0.1;
     pose.spin = spin;
-    pose.pitch = pitch * 0.7;
+    pose.pitch = pitch * 0.45;   // avance de la voile sur le pilote
     reserve.visible = open;
     canopy.visible = !open;
     pilot.head.rotation.set(0, (pose.left - pose.right) * 0.5, 0);
