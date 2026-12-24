@@ -1,94 +1,483 @@
 // Voile, suspentes et pilote en 3D, construits par le code.
+// Repère : y vers le haut, -z vers l'avant, origine à l'assise du pilote.
 import * as THREE from './three.module.js';
 
-export function createGlider() {
-  const root = new THREE.Group(), wing = new THREE.Group(), pilot = new THREE.Group();
-  root.add(wing, pilot);
-  const arc = 1.05, rad = 6.6, cells = 44, chordSteps = 12;
-  const pt = (s, c, top) => {
-    const th = s * arc, chord = 2.45 * Math.sqrt(1 - s * s * 0.82);
-    const r = rad + (top ? 0.19 : -0.035) * chord * Math.sqrt(Math.max(c, 0)) * (1 - c) * 1.9;
-    return new THREE.Vector3(Math.sin(th) * r, Math.cos(th) * r - rad + 6.4, (c - 0.35) * chord + s * s * 0.5);
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+
+// ---------- Voile ----------
+const CELLS = 46, PER_CELL = 5, CHORD_STEPS = 22;
+const ARC = 1.08, RADIUS = 6.5, HEIGHT = 6.5, INTAKE = 0.07;
+
+/** Point de la voile. s : envergure (-1..1), c : corde (0 bord d'attaque, 1 bord de fuite). */
+function wingPoint(out, s, c, top, billow, pose) {
+  const th = s * ARC;
+  const chord = 2.55 * Math.sqrt(1 - s * s * 0.87);
+  const half = 5 * 0.17 * (0.2969 * Math.sqrt(c) - 0.126 * c - 0.3516 * c * c + 0.2843 * c ** 3 - 0.1015 * c ** 4);
+  const camber = 0.14 * c * (1 - c);
+  // Entre deux nervures, le tissu gonfle.
+  const puff = Math.sin(billow * Math.PI) * 0.028 * smooth(0, 0.08, c) * (1 - smooth(0.75, 1, c));
+  let offset = (camber + (top ? half : -half * 0.55)) * chord + (top ? puff : -puff * 0.7);
+
+  // Frein : le bord de fuite se rabat.
+  const brake = s < 0 ? pose.left : pose.right;
+  const flap = brake * smooth(0.6, 1, c) ** 2 * smooth(0.12, 0.45, Math.abs(s)) * (1 - 0.5 * smooth(0.85, 1, Math.abs(s)));
+  offset -= flap * 0.42 * chord * 0.5;
+
+  // Fermeture : le bout d'aile concerné se replie sous la voile.
+  const fold = pose.collapse ? pose.fold * smooth(0.25, 0.75, s * pose.side) * (1 - c * 0.45) : 0;
+  const r = RADIUS + offset - fold * (1.3 + 0.12 * Math.sin(s * 31 + c * 17));
+
+  out.set(Math.sin(th) * r * (1 - fold * 0.18), Math.cos(th) * r - RADIUS + HEIGHT,
+    (c - 0.34) * chord + s * s * 0.6 + fold * 0.7 - flap * 0.05);
+  return out;
+}
+
+/** Tissu peint : panneaux de couleur, coutures et grain. */
+function wingTexture(top) {
+  const W = 2048, H = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = W; canvas.height = H;
+  const g = canvas.getContext('2d');
+  g.fillStyle = top ? '#f15a1c' : '#f3f0e8';
+  g.fillRect(0, 0, W, H);
+
+  // u suit l'envergure, v la corde (0 en haut = bord d'attaque).
+  const swoosh = (color, v0, v1, bend) => {
+    g.fillStyle = color;
+    g.beginPath();
+    g.moveTo(0, v0 * H);
+    g.bezierCurveTo(W * 0.25, (v0 - bend) * H, W * 0.4, (v0 - bend) * H, W * 0.5, (v0 - bend) * H);
+    g.bezierCurveTo(W * 0.6, (v0 - bend) * H, W * 0.75, (v0 - bend) * H, W, v0 * H);
+    g.lineTo(W, v1 * H);
+    g.bezierCurveTo(W * 0.75, (v1 - bend) * H, W * 0.6, (v1 - bend) * H, W * 0.5, (v1 - bend) * H);
+    g.bezierCurveTo(W * 0.4, (v1 - bend) * H, W * 0.25, (v1 - bend) * H, 0, v1 * H);
+    g.fill();
   };
-  const colors = [0xe8431f, 0xf6f3ee, 0x15335c, 0xff9d1c];
-  const panels = [];
-  for (let i = 0; i < cells; i++) for (const top of [1, 0]) {
-    const geo = new THREE.PlaneGeometry(1, 1, 3, chordSteps), p = geo.attributes.position;
-    for (let j = 0; j <= chordSteps; j++) for (let k = 0; k <= 3; k++) {
-      const s = -1 + 2 * (i + k / 3) / cells, c = j / chordSteps, v = pt(s, c, top);
-      if (top) {
-        v.addScaledVector(new THREE.Vector3(Math.sin(s * arc), Math.cos(s * arc), 0),
-          Math.sin(k / 3 * Math.PI) * 0.035 * (1 - c));
-      }
-      p.setXYZ(j * 4 + k, v.x, v.y, v.z);
+  if (top) {
+    swoosh('#ffb21f', 0.62, 1.4, 0.34);
+    swoosh('#f7f3ea', 0.66, 0.73, 0.4);
+    swoosh('#d5271b', -0.2, 0.12, -0.02);
+  } else {
+    swoosh('#f15a1c', 0.55, 0.85, 0.33);
+    swoosh('#14335f', 0.86, 0.95, 0.33);
+    swoosh('#d5271b', -0.2, 0.17, 0);
+  }
+  // Stabilos (bouts d'aile)
+  for (const [x0, x1] of [[0, 0.085], [0.915, 1]]) {
+    g.fillStyle = '#14335f';
+    g.fillRect(x0 * W, 0, (x1 - x0) * W, H);
+  }
+  if (!top) {
+    g.fillStyle = '#14335f';
+    g.font = 'italic 900 92px system-ui, sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    for (const x of [0.31, 0.69]) {
+      g.save();
+      g.translate(x * W, 0.4 * H);
+      g.scale(-1, 1);          // se lit à l'endroit vu de dessous
+      g.fillText('AÉRA', 0, 0);
+      g.restore();
     }
+  }
+  // Coutures le long des nervures, en transparence sur l'intrados.
+  for (let i = 0; i <= CELLS; i++) {
+    const x = i / CELLS * W;
+    if (!top) {
+      const shade = g.createLinearGradient(x - 9, 0, x + 9, 0);
+      shade.addColorStop(0, 'rgba(60,20,0,0)');
+      shade.addColorStop(0.5, 'rgba(60,20,0,.2)');
+      shade.addColorStop(1, 'rgba(60,20,0,0)');
+      g.fillStyle = shade;
+      g.fillRect(x - 9, 0, 18, H);
+    }
+    g.fillStyle = 'rgba(30,10,0,.35)';
+    g.fillRect(x - 1, 0, 2, H);
+  }
+  // Coutures transversales et bord de fuite
+  g.fillStyle = 'rgba(30,10,0,.3)';
+  for (const v of [0.12, 0.42]) g.fillRect(0, v * H, W, 2);
+  g.fillStyle = 'rgba(20,20,30,.75)';
+  g.fillRect(0, H - 7, W, 7);
+  // Grain « ripstop »
+  g.strokeStyle = 'rgba(255,255,255,.07)';
+  g.lineWidth = 1;
+  for (let x = 0; x < W; x += 9) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke(); }
+  for (let y = 0; y < H; y += 9) { g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  tex.flipY = false;
+  return tex;
+}
+
+/** Une surface (extrados, intrados ou fond des bouches) sous forme de bandes par caisson. */
+function sheet(rows, place, material) {
+  const cols = PER_CELL + 1, count = CELLS * cols * (rows + 1);
+  const positions = new Float32Array(count * 3), uvs = new Float32Array(count * 2), index = [];
+  let n = 0;
+  for (let i = 0; i < CELLS; i++) {
+    const base = i * cols * (rows + 1);
+    for (let j = 0; j <= rows; j++) for (let k = 0; k <= PER_CELL; k++) {
+      const s = -1 + 2 * (i + k / PER_CELL) / CELLS;
+      uvs[n++] = (s + 1) / 2;
+      uvs[n++] = place.c(j / rows);
+    }
+    for (let j = 0; j < rows; j++) for (let k = 0; k < PER_CELL; k++) {
+      const a = base + j * cols + k, b = a + 1, c = a + cols, d = c + 1;
+      index.push(a, c, b, b, c, d);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  geo.setIndex(index);
+  const mesh = new THREE.Mesh(geo, material);
+  mesh.frustumCulled = false;
+  const tmp = V(0, 0, 0);
+  mesh.userData.shape = pose => {
+    let p = 0;
+    for (let i = 0; i < CELLS; i++) for (let j = 0; j <= rows; j++) for (let k = 0; k <= PER_CELL; k++) {
+      place.point(tmp, -1 + 2 * (i + k / PER_CELL) / CELLS, j / rows, k / PER_CELL, pose);
+      positions[p++] = tmp.x; positions[p++] = tmp.y; positions[p++] = tmp.z;
+    }
+    geo.attributes.position.needsUpdate = true;
     geo.computeVertexNormals();
-    const a = Math.abs(-1 + 2 * (i + 0.5) / cells);
-    const col = top ? (a > 0.82 ? colors[2] : a > 0.5 ? colors[0] : a > 0.38 ? colors[1] : colors[3])
-      : (i % 6 < 3 ? 0xf2efe9 : 0xe8431f);
-    const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial(
-      { color: col, side: THREE.DoubleSide, roughness: 0.55, emissive: col, emissiveIntensity: 0.18 }));
-    mesh.userData.s = -1 + 2 * (i + 0.5) / cells;
-    panels.push(mesh);
-    wing.add(mesh);
-  }
-
-  const seg = [];
-  const line = (a, b) => seg.push(a, b);
-  for (const side of [-1, 1]) {
-    const riser = new THREE.Vector3(side * 0.24, 0.62, 0);
-    line(new THREE.Vector3(side * 0.22, 0.12, 0), riser);
-    for (const c of [0.08, 0.34, 0.66]) for (const g of [[0.1, 0.22], [0.4, 0.52], [0.7, 0.82]]) {
-      const mid = pt(side * (g[0] + g[1]) / 2, c, 0).lerp(riser, 0.34);
-      line(riser, mid);
-      for (const s of g) line(mid, pt(side * s, c, 0));
-    }
-    for (const s of [0.25, 0.55, 0.85]) line(new THREE.Vector3(side * 0.42, 0.75, 0.15), pt(side * s, 0.98, 0));
-  }
-  wing.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(seg),
-    new THREE.LineBasicMaterial({ color: 0x1b1f26, transparent: true, opacity: 0.7 })));
-
-  const mat = c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.7 });
-  const V = (x, y, z) => new THREE.Vector3(x, y, z);
-  const limb = (parent, a, b, r, c) => {
-    const d = b.clone().sub(a);
-    const m = new THREE.Mesh(new THREE.CapsuleGeometry(r, d.length(), 4, 10), mat(c));
-    m.position.copy(a).addScaledVector(d, 0.5);
-    m.quaternion.setFromUnitVectors(V(0, 1, 0), d.normalize());
-    parent.add(m);
   };
-  limb(pilot, V(0, -0.42, 0.25), V(0, 0.2, 0.12), 0.23, 0x20262e);
-  limb(pilot, V(0, -0.3, 0.34), V(0, 0.1, 0.3), 0.2, 0xc8361a);
-  limb(pilot, V(0, 0.3, 0.08), V(0, 0.42, 0.05), 0.11, 0x2a6fb0);
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.16, 20, 14), mat(0xf5f5f2));
-  head.position.set(0, 0.62, 0.02);
+  return mesh;
+}
+
+function fabric(map, glow) {
+  return new THREE.MeshStandardMaterial({
+    map, side: THREE.DoubleSide, roughness: 0.48, metalness: 0,
+    emissive: 0xffffff, emissiveMap: map, emissiveIntensity: glow,   // tissu translucide
+  });
+}
+
+function createWing() {
+  const group = new THREE.Group();
+  const curve = t => t * t * 0.6 + t * 0.4;           // plus de points vers le bord d'attaque
+  const upperC = t => curve(t);
+  const lowerC = t => INTAKE + (1 - INTAKE) * curve(t);
+  const sheets = [
+    sheet(CHORD_STEPS, { c: upperC, point: (o, s, t, b, pose) => wingPoint(o, s, upperC(t), true, b, pose) },
+      fabric(wingTexture(true), 0.26)),
+    sheet(CHORD_STEPS, { c: lowerC, point: (o, s, t, b, pose) => wingPoint(o, s, lowerC(t), false, b, pose) },
+      fabric(wingTexture(false), 0.62)),
+    // Fond sombre des bouches d'alvéoles, visible de face.
+    sheet(1, {
+      c: () => 0.5,
+      point: (o, s, t, b, pose) => wingPoint(o, s, INTAKE * (1 + (1 - t)), t === 0, b, pose),
+    }, new THREE.MeshBasicMaterial({ color: 0x2a140c, side: THREE.DoubleSide })),
+  ];
+  group.add(...sheets);
+  return { group, shape: pose => sheets.forEach(m => m.userData.shape(pose)) };
+}
+
+// ---------- Suspentes ----------
+const RISER_TOP = side => V(side * 0.23, 0.72, -0.02);
+
+function createLines() {
+  const rows = [{ c: 0.09, color: 0xd9342b }, { c: 0.3, color: 0xf2c521 }, { c: 0.6, color: 0x2463c4 }];
+  const pairs = [[0.07, 0.17, 0.27, 0.37], [0.47, 0.57, 0.67, 0.77], [0.85, 0.92]];
+  const MAX = 1000;
+  const positions = new Float32Array(MAX * 3), colors = new Float32Array(MAX * 3);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  const lines = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ vertexColors: true }));
+  lines.frustumCulled = false;
+  const color = new THREE.Color(), thin = new THREE.Color(0x2c3038);
+
+  const shape = (pose, hands) => {
+    let n = 0;
+    const seg = (a, b, col) => {
+      for (const p of [a, b]) {
+        p.toArray(positions, n * 3);
+        col.toArray(colors, n * 3);
+        n++;
+      }
+    };
+    const at = (s, c) => wingPoint(V(0, 0, 0), s, c, false, 0, pose);
+    const mean = list => list.reduce((a, p) => a.add(p), V(0, 0, 0)).divideScalar(list.length);
+    for (const side of [-1, 1]) {
+      const riser = RISER_TOP(side);
+      for (const row of rows) {
+        color.set(row.color);
+        for (const group of pairs) {
+          const ends = group.map(s => at(side * s, row.c));
+          const nodes = [];
+          for (let i = 0; i < ends.length; i += 2) {
+            const node = mean([ends[i], ends[i + 1]]).lerp(riser, 0.22);
+            nodes.push(node);
+            seg(node, ends[i], thin);
+            seg(node, ends[i + 1], thin);
+          }
+          const low = mean(nodes.map(p => p.clone())).lerp(riser, 0.55);
+          nodes.forEach(node => seg(low, node, thin));
+          seg(riser, low, color);
+        }
+      }
+      // Suspentes de frein : du bord de fuite jusqu'à la poignée.
+      const hand = hands[side < 0 ? 0 : 1];
+      const pulley = V(side * 0.3, 0.95, 0.12);
+      color.set(0xff7a1a);
+      seg(hand, pulley, color);
+      for (const [a, b, c] of [[0.2, 0.3, 0.4], [0.5, 0.6, 0.7], [0.78, 0.86, 0.93]]) {
+        const node = mean([at(side * a, 1), at(side * b, 1), at(side * c, 1)]).lerp(pulley, 0.3);
+        for (const s of [a, b, c]) seg(node, at(side * s, 1), thin);
+        seg(pulley, node, thin);
+      }
+    }
+    geo.setDrawRange(0, n);
+    geo.attributes.position.needsUpdate = true;
+    geo.attributes.color.needsUpdate = true;
+  };
+  return { object: lines, shape };
+}
+
+// ---------- Pilote ----------
+/** Volume lisse passant par des sections elliptiques : [x, y, z, rayon horizontal, rayon vertical]. */
+function loft(sections, material, sides = 22, flat = 0.8) {
+  const path = new THREE.CatmullRomCurve3(sections.map(s => V(s[0], s[1], s[2])), false, 'centripetal');
+  const rings = (sections.length - 1) * 6;
+  const positions = [], index = [];
+  const up = V(0, 1, 0), right = V(1, 0, 0);
+  for (let i = 0; i <= rings; i++) {
+    const t = i / rings;
+    const k = Math.min(sections.length - 2, Math.floor(t * (sections.length - 1)));
+    const f = t * (sections.length - 1) - k;
+    const rx = THREE.MathUtils.lerp(sections[k][3], sections[k + 1][3], f);
+    const ry = THREE.MathUtils.lerp(sections[k][4], sections[k + 1][4], f);
+    const centre = path.getPoint(t), tangent = path.getTangent(t);
+    const a = right.clone().addScaledVector(tangent, -tangent.x).normalize();
+    const b = new THREE.Vector3().crossVectors(tangent, a).normalize();
+    if (b.dot(up) < 0 && Math.abs(tangent.y) < 0.7) b.negate();
+    for (let j = 0; j <= sides; j++) {
+      const ang = j / sides * Math.PI * 2;
+      const cos = Math.cos(ang), sin = Math.sin(ang);
+      const p = centre.clone()
+        .addScaledVector(a, Math.sign(cos) * Math.abs(cos) ** flat * rx)
+        .addScaledVector(b, Math.sign(sin) * Math.abs(sin) ** flat * ry);
+      positions.push(p.x, p.y, p.z);
+    }
+  }
+  for (let i = 0; i < rings; i++) for (let j = 0; j < sides; j++) {
+    const a = i * (sides + 1) + j, b = a + 1, c = a + sides + 1, d = c + 1;
+    index.push(a, b, c, b, d, c);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setIndex(index);
+  geo.computeVertexNormals();
+  material.side = THREE.DoubleSide;
+  return new THREE.Mesh(geo, material);
+}
+
+const cloth = (color, roughness = 0.82) => new THREE.MeshStandardMaterial({ color, roughness });
+const gloss = color => new THREE.MeshPhysicalMaterial({ color, roughness: 0.25, clearcoat: 1, clearcoatRoughness: 0.12 });
+
+function tube(points, radius, material, segments = 24) {
+  const curve = new THREE.CatmullRomCurve3(points.map(p => V(...p)));
+  return new THREE.Mesh(new THREE.TubeGeometry(curve, segments, radius, 8), material);
+}
+
+/** Membre conique entre deux articulations, avec une rotule à chaque bout. */
+function limb(r0, r1, material) {
+  const group = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(r1, r0, 1, 16, 1, true), material);
+  const a = new THREE.Mesh(new THREE.SphereGeometry(r0, 16, 12), material);
+  const b = new THREE.Mesh(new THREE.SphereGeometry(r1, 16, 12), material);
+  group.add(body, a, b);
+  group.userData.join = (from, to) => {
+    const d = to.clone().sub(from), length = d.length();
+    body.position.copy(from).addScaledVector(d, 0.5);
+    body.scale.y = length;
+    body.quaternion.setFromUnitVectors(V(0, 1, 0), d.divideScalar(length));
+    a.position.copy(from);
+    b.position.copy(to);
+  };
+  return group;
+}
+
+function createHelmet() {
+  const head = new THREE.Group();
+  const shell = new THREE.Mesh(new THREE.SphereGeometry(0.145, 40, 28), gloss(0xf4f4f1));
+  shell.scale.set(0.95, 0.98, 1.12);
+  const stripe = new THREE.Mesh(new THREE.TorusGeometry(0.139, 0.013, 8, 48, Math.PI * 1.1), gloss(0xe8431f));
+  stripe.rotation.set(0, Math.PI / 2, -0.15);
+  stripe.scale.set(1.14, 1.0, 1);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.128, 0.012, 8, 40), cloth(0x15171b, 0.6));
+  rim.rotation.x = Math.PI / 2 + 0.12;
+  rim.position.y = -0.07;
+  rim.scale.set(0.96, 1.12, 1);
+  const visor = new THREE.Mesh(
+    new THREE.SphereGeometry(0.149, 32, 12, Math.PI * 1.17, Math.PI * 0.66, Math.PI * 0.38, Math.PI * 0.24),
+    new THREE.MeshPhysicalMaterial({ color: 0x0c1522, roughness: 0.05, metalness: 0.7, side: THREE.DoubleSide }));
+  visor.scale.set(0.96, 0.98, 1.14);
+  const chin = new THREE.Mesh(new THREE.SphereGeometry(0.07, 20, 14), cloth(0xc9966f, 0.7));
+  chin.position.set(0, -0.085, -0.075);
+  head.add(shell, stripe, rim, visor, chin);
+  return head;
+}
+
+function createPilot() {
+  const pilot = new THREE.Group();
+  const jacket = cloth(0x2b7cc4), jacketDark = cloth(0x1d5488), harness = cloth(0x2a2f39, 0.65);
+  const accent = cloth(0xc8361a, 0.6), strap = cloth(0x0e1013, 0.9), metal =
+    new THREE.MeshStandardMaterial({ color: 0xc9ced6, roughness: 0.25, metalness: 0.95 });
+
+  // Cocon : enveloppe les jambes jusqu'aux pieds.
+  pilot.add(loft([
+    [0, -0.3, 0.52, 0.02, 0.02], [0, -0.31, 0.42, 0.13, 0.13], [0, -0.35, 0.22, 0.235, 0.19],
+    [0, -0.39, -0.08, 0.25, 0.165], [0, -0.4, -0.45, 0.2, 0.135], [0, -0.42, -0.82, 0.15, 0.105],
+    [0, -0.43, -1.12, 0.1, 0.082], [0, -0.43, -1.27, 0.02, 0.02],
+  ], harness));
+  // Liserés du cocon
+  for (const s of [-1, 1]) {
+    pilot.add(tube([[s * 0.1, -0.3, 0.44], [s * 0.225, -0.31, 0.18], [s * 0.24, -0.35, -0.1],
+      [s * 0.19, -0.37, -0.46], [s * 0.14, -0.39, -0.82], [s * 0.085, -0.41, -1.14]], 0.017, accent, 40));
+  }
+  // Dosseret : protection dorsale et secours.
+  pilot.add(loft([
+    [0, -0.42, 0.25, 0.1, 0.07], [0, -0.3, 0.31, 0.215, 0.12], [0, -0.08, 0.32, 0.19, 0.11],
+    [0, 0.12, 0.3, 0.14, 0.08], [0, 0.22, 0.26, 0.04, 0.03],
+  ], harness, 22, 0.6));
+  pilot.add(loft([[0, -0.27, 0.425, 0.01, 0.005], [0, -0.2, 0.425, 0.12, 0.02],
+    [0, -0.04, 0.425, 0.11, 0.02], [0, 0.05, 0.4, 0.01, 0.005]], accent, 16, 0.6));
+  // Buste
+  pilot.add(loft([
+    [0, -0.36, 0.08, 0.15, 0.11], [0, -0.16, 0.12, 0.155, 0.11], [0, 0.06, 0.16, 0.2, 0.125],
+    [0, 0.19, 0.16, 0.215, 0.11], [0, 0.27, 0.14, 0.1, 0.075], [0, 0.34, 0.11, 0.058, 0.055],
+  ], jacket, 26, 0.75));
+  pilot.add(loft([[0, 0.24, 0.215, 0.02, 0.01], [0, 0.19, 0.255, 0.16, 0.045],
+    [0, 0.12, 0.265, 0.13, 0.03], [0, 0.07, 0.27, 0.02, 0.01]], jacketDark, 18, 0.7));
+  // Sangles d'épaules, sellette et mousquetons
+  for (const s of [-1, 1]) {
+    pilot.add(tube([[s * 0.13, -0.06, 0.34], [s * 0.14, 0.2, 0.28], [s * 0.135, 0.29, 0.15],
+      [s * 0.12, 0.17, 0.035], [s * 0.19, -0.1, 0.0]], 0.022, strap));
+    pilot.add(tube([[s * 0.19, -0.28, 0.2], [s * 0.245, -0.12, 0.08], [s * 0.235, 0.08, 0.0]], 0.02, strap));
+    const carabiner = new THREE.Mesh(new THREE.TorusGeometry(0.035, 0.008, 8, 20), metal);
+    carabiner.position.set(s * 0.235, 0.11, 0);
+    carabiner.rotation.y = Math.PI / 2;
+    carabiner.scale.y = 1.4;
+    pilot.add(carabiner);
+    // Élévateurs : un par rangée.
+    for (const [dz, color] of [[-0.07, 0xd9342b], [-0.02, 0x22262d], [0.04, 0x22262d]]) {
+      pilot.add(tube([[s * 0.235, 0.14, 0], [s * 0.23, 0.45, dz * 0.6], [s * 0.23, 0.72, dz * 0.3 - 0.02]],
+        0.009, cloth(color, 0.9), 10));
+    }
+  }
+  pilot.add(tube([[-0.19, -0.02, 0.0], [0, -0.04, -0.01], [0.19, -0.02, 0.0]], 0.018, strap));
+  // Instruments posés sur le cocon
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.035, 0.15), strap);
+  deck.position.set(0, -0.215, -0.17);
+  deck.rotation.x = 0.35;
+  const screen = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.01, 0.085),
+    new THREE.MeshStandardMaterial({ color: 0x9fd8b0, emissive: 0x3c6e4a, roughness: 0.2 }));
+  screen.position.y = 0.022;
+  deck.add(screen);
+  pilot.add(deck);
+
+  const head = createHelmet();
+  head.position.set(0, 0.47, 0.08);
   pilot.add(head);
 
-  const arms = [];
-  for (const s of [-1, 1]) {
-    limb(pilot, V(s * 0.14, -0.42, 0.2), V(s * 0.17, -0.34, -0.45), 0.11, 0x1b2533);
-    limb(pilot, V(s * 0.17, -0.34, -0.45), V(s * 0.18, -0.78, -0.7), 0.085, 0x1b2533);
-    limb(pilot, V(s * 0.18, -0.78, -0.7), V(s * 0.18, -0.82, -0.88), 0.08, 0x111111);
-    const arm = new THREE.Group();
-    arm.position.set(s * 0.24, 0.24, 0.08);
-    limb(arm, V(0, 0, 0), V(s * 0.2, 0.06, -0.08), 0.075, 0x2a6fb0);
-    limb(arm, V(s * 0.2, 0.06, -0.08), V(s * 0.18, 0.48, 0.04), 0.06, 0x2a6fb0);
-    pilot.add(arm);
-    arms.push(arm);
+  const arms = [-1, 1].map(side => {
+    const upper = limb(0.078, 0.056, jacket), lower = limb(0.056, 0.038, jacket), cuff = limb(0.043, 0.041, strap);
+    const glove = new THREE.Group();
+    const palm = new THREE.Mesh(new THREE.SphereGeometry(0.047, 16, 12), strap);
+    palm.scale.set(0.8, 1.15, 1);
+    const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.015, 0.045, 4, 8), strap);
+    thumb.position.set(-side * 0.035, 0.012, -0.022);
+    thumb.rotation.z = side * 0.8;
+    const toggle = new THREE.Mesh(new THREE.TorusGeometry(0.047, 0.012, 8, 20), accent);
+    toggle.position.y = 0.012;
+    toggle.rotation.y = Math.PI / 2;
+    glove.add(palm, thumb, toggle);
+    pilot.add(upper, lower, cuff, glove);
+    return { side, upper, lower, cuff, glove, hand: V(0, 0, 0) };
+  });
+
+  /** Place les bras : mains hautes bras relevés, basses freins à fond. */
+  const moveArms = pose => arms.map(arm => {
+    const { side } = arm;
+    const pull = side < 0 ? pose.left : pose.right;
+    const shoulder = V(side * 0.215, 0.19, 0.15);
+    const hand = arm.hand.set(side * (0.37 - 0.07 * pull), 0.6 - 0.72 * pull, -0.03 + 0.09 * pull);
+    // Coude : intersection des deux segments, déporté vers l'extérieur.
+    const L1 = 0.31, L2 = 0.29;
+    const to = hand.clone().sub(shoulder);
+    const d = clamp(to.length(), 0.08, L1 + L2 - 0.005);
+    to.normalize();
+    const along = (L1 * L1 - L2 * L2 + d * d) / (2 * d);
+    const bend = V(side, -0.45, 0.35).addScaledVector(to, -V(side, -0.45, 0.35).dot(to)).normalize();
+    const elbow = shoulder.clone().addScaledVector(to, along)
+      .addScaledVector(bend, Math.sqrt(Math.max(0, L1 * L1 - along * along)));
+    arm.upper.userData.join(shoulder, elbow);
+    arm.lower.userData.join(elbow, hand);
+    arm.cuff.userData.join(elbow.clone().lerp(hand, 0.82), hand);
+    arm.glove.position.copy(hand);
+    return hand;
+  });
+
+  return { group: pilot, head, moveArms };
+}
+
+function createReserve() {
+  const group = new THREE.Group();
+  for (let i = 0; i < 20; i++) {
+    const gore = new THREE.Mesh(
+      new THREE.SphereGeometry(3, 4, 10, i / 20 * Math.PI * 2, Math.PI / 10, 0.09, Math.PI / 2.7),
+      new THREE.MeshStandardMaterial({
+        color: i % 2 ? 0xf4f2ec : 0xf15a1c, side: THREE.DoubleSide,
+        emissive: i % 2 ? 0x555550 : 0x50200a, roughness: 0.6,
+      }));
+    group.add(gore);
   }
+  const rim = [];
+  const r = 3 * Math.sin(0.09 + Math.PI / 2.7), y = 3 * Math.cos(0.09 + Math.PI / 2.7);
+  for (let i = 0; i < 20; i++) {
+    const a = i / 20 * Math.PI * 2;
+    rim.push(V(Math.cos(a) * r, y, Math.sin(a) * r), V(0, -4.6, 0));
+  }
+  group.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(rim),
+    new THREE.LineBasicMaterial({ color: 0x2c3038 })));
+  group.position.y = 5.2;
+  return group;
+}
 
-  const reserve = new THREE.Mesh(new THREE.SphereGeometry(3, 24, 8, 0, Math.PI * 2, 0, Math.PI / 2.6),
-    new THREE.MeshStandardMaterial({ color: 0xffffff, side: THREE.DoubleSide, emissive: 0x555555 }));
-  reserve.position.y = 5;
+export function createGlider() {
+  const root = new THREE.Group();
+  const wing = createWing(), lines = createLines(), pilot = createPilot(), reserve = createReserve();
+  const canopy = new THREE.Group();
+  canopy.add(wing.group, lines.object);
   reserve.visible = false;
-  root.add(reserve);
+  root.add(canopy, pilot.group, reserve);
 
-  root.userData.pose = ({ left, right, collapse, reserve: open }) => {
-    arms[0].position.y = 0.24 - left * 0.45;
-    arms[1].position.y = 0.24 - right * 0.45;
+  const pose = { left: 0, right: 0, side: 0, fold: 0, collapse: false };
+  let drawn = '';
+  root.userData.pose = ({ left = 0, right = 0, collapse = 0, reserve: open = false }) => {
+    // Lissage : la voile et les bras ne sautent pas d'une position à l'autre.
+    pose.left += (left - pose.left) * 0.18;
+    pose.right += (right - pose.right) * 0.18;
+    if (collapse) pose.side = collapse;
+    pose.fold += ((collapse ? 1 : 0) - pose.fold) * (collapse ? 0.2 : 0.08);
+    pose.collapse = pose.fold > 0.01;
     reserve.visible = open;
-    wing.visible = !open;
-    for (const m of panels) m.visible = !(collapse && m.userData.s * collapse > 0.35);
+    canopy.visible = !open;
+    pilot.head.rotation.set(0, (pose.left - pose.right) * 0.5, 0);
+    pilot.group.rotation.z = (pose.left - pose.right) * 0.12;   // appui sellette
+    const key = [pose.left, pose.right, pose.fold * pose.side].map(v => v.toFixed(2)).join();
+    if (key === drawn) return;
+    drawn = key;
+    const hands = pilot.moveArms(pose).map(h => h.clone().applyEuler(pilot.group.rotation));
+    wing.shape(pose);
+    lines.shape(pose, hands);
   };
+  root.userData.pose({});
   return root;
 }

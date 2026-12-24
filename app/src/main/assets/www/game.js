@@ -30,6 +30,21 @@ const sky = new THREE.Mesh(new THREE.SphereGeometry(150000, 32, 16), new THREE.S
 }));
 scene.add(sky);
 
+// Reflets du ciel sur le casque et le tissu.
+{
+  const env = new THREE.Scene();
+  env.add(new THREE.Mesh(new THREE.SphereGeometry(10, 32, 16), new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    vertexShader: sky.material.vertexShader,
+    fragmentShader: `varying vec3 d;void main(){vec3 up=mix(vec3(.75,.83,.92),vec3(.2,.42,.75),max(d.y,0.));
+      gl_FragColor=vec4(mix(vec3(.22,.26,.18),up,smoothstep(-.15,.05,d.y)),1.);}`,
+  })));
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  scene.environment = pmrem.fromScene(env).texture;
+  scene.environmentIntensity = 0.45;
+  pmrem.dispose();
+}
+
 const glider = createGlider();
 glider.visible = false;
 scene.add(glider);
@@ -284,11 +299,11 @@ function updateCamera(dt) {
     camera.lookAt(p.x + dir.x * 20, p.y - 2, p.z + dir.z * 20);
     return;
   }
-  const back = cameraMode === 2 ? 45 : 15.5;
-  const want = new THREE.Vector3(p.x, p.y + back * 0.4, p.z).addScaledVector(camDir, -back);
+  const back = cameraMode === 2 ? 45 : 11.5;
+  const want = new THREE.Vector3(p.x, p.y + back * 0.36, p.z).addScaledVector(camDir, -back);
   want.y = Math.max(want.y, height(want.x, want.z) + 3);
   camera.position.copy(want);
-  camera.lookAt(p.x + camDir.x * 30, p.y - 1.5, p.z + camDir.z * 30);
+  camera.lookAt(p.x + camDir.x * 30, p.y + 0.2, p.z + camDir.z * 30);
 }
 
 let last = performance.now(), terrainTimer = 0;
