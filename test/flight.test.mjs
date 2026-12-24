@@ -77,3 +77,33 @@ test('secours : descente verticale lente', () => {
   assert.ok(Math.abs(p.vy + 5.5) < 0.2);
   assert.equal(judgeLanding(p, 0, false).grade, 'reserve');
 });
+
+test('frein d\'un seul côté à fond : vrille, qui s\'arrête quand on relève la main', () => {
+  const p = fly(createPilot(0, 1000, 0, 0), { right: 1 }, 4);
+  assert.equal(p.spin, 1);
+  assert.ok(p.vy < -5);
+  fly(p, {}, 10);
+  assert.equal(p.spin, 0);
+});
+
+test('virage appuyé prolongé : spirale engagée', () => {
+  const p = fly(createPilot(0, 1000, 0, 0), { left: 0.7 }, 12);
+  assert.ok(p.spiral > 0.9 && p.vy < -8 && p.bank < -0.8, `vy=${p.vy} bank=${p.bank}`);
+  assert.equal(p.spin, 0);
+});
+
+test('sortie de décrochage : l\'avant ferme si on ne temporise pas', () => {
+  const free = fly(createPilot(0, 1000, 0, 0), { left: 1, right: 1 }, 4);
+  fly(free, {}, 1.8);
+  assert.ok(free.front > 0);
+  const damped = fly(createPilot(0, 1000, 0, 0), { left: 1, right: 1 }, 4);
+  fly(damped, {}, 0.3);
+  fly(damped, { left: 0.4, right: 0.4 }, 0.5);
+  fly(damped, {}, 2);
+  assert.equal(damped.front, 0);
+});
+
+test('les oreilles augmentent la chute', () => {
+  const p = fly(createPilot(0, 1000, 0, 0), { ears: true }, 10);
+  assert.ok(p.vy < -2.2 && p.vy > -3);
+});

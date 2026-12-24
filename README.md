@@ -7,10 +7,12 @@ Simulateur de parapente pour Android, sur le relief et les photos aériennes de 
 *Capture du prototype dans un navigateur. Intentions visuelles :
 [vol](docs/maquette-vol.jpg) et [choix du site](docs/maquette-sites.jpg) (maquettes).*
 
-## État : prototype (0.2)
+## État : prototype (0.3)
 
 - 5 sites : Col de la Forclaz, Saint-Hilaire-du-Touvet, Puy de Dôme, Dune du Pilat, Millau
-- Freins gauche et droit, accélérateur, arrondi, décrochage, fermetures, parachute de secours
+- Freins gauche et droit, accélérateur, oreilles, arrondi, parachute de secours
+- Décrochage, vrille, spirale engagée, abattée, fermetures latérales et frontales
+- Distance parcourue et distance au décollage
 - Vent, thermiques (signalés par des cumulus), ascendance de pente, turbulences sous le vent
 - Atterrissage noté, variomètre sonore, trois vues
 - Cartes téléchargées en vol puis gardées sur le téléphone
@@ -23,7 +25,7 @@ Les positions des décollages et atterrissages sont approximatives.
 
 ## Installer
 
-**[Télécharger parapente-0.2.apk](https://github.com/tetoutou/Parapente/raw/main/apk/parapente-0.2.apk)**
+**[Télécharger parapente-0.3.apk](https://github.com/tetoutou/Parapente/raw/main/apk/parapente-0.3.apk)**
 
 Autre possibilité, pour la toute dernière version :
 Onglet **Actions** du dépôt → dernier lancement « APK » → `parapente-apk`, à décompresser,
@@ -33,9 +35,17 @@ une nouvelle si Android refuse la mise à jour.
 
 ## Jouer
 
-Glisser le doigt vers le bas sur la gauche ou la droite de l'écran pour freiner de ce côté.
-Les deux ensemble pour ralentir, et d'un coup à environ 2 m du sol pour l'arrondi.
-Ne pas les garder à fond plus de 2 secondes : la voile décroche.
+La hauteur du doigt, à gauche ou à droite de l'écran, donne la hauteur de la main :
+en haut bras levé, en bas frein à fond.
+
+| Geste | Effet |
+|---|---|
+| Un frein à moitié | Virage |
+| Un frein appuyé plusieurs secondes | Spirale engagée |
+| Un seul frein à fond | Vrille : relever cette main |
+| Les deux à fond plus d'une seconde environ | Décrochage : remonter les mains |
+| Sortie de décrochage | Un coup de frein pour temporiser, sinon fermeture frontale |
+| Les deux d'un coup à environ 2 m du sol | Arrondi pour poser |
 
 ## Développer
 

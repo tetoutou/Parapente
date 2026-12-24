@@ -10,12 +10,16 @@
 <canvas id="view"></canvas>
 
 <div id="hud" class="hidden">
-  <div id="zoneL" class="brake"><div class="fill"></div><span>FREIN<br>GAUCHE</span></div>
-  <div id="zoneR" class="brake"><div class="fill"></div><span>FREIN<br>DROIT</span></div>
+  <div id="zoneL" class="brake"><div class="track"><i></i></div><span>FREIN G<br><em>0 %</em></span></div>
+  <div id="zoneR" class="brake"><div class="track"><i></i></div><span>FREIN D<br><em>0 %</em></span></div>
   <div class="box tl">
     <label>ALTITUDE</label><b><span id="alt">0</span> <small>m</small></b>
     <label>HAUTEUR SOL</label><b><span id="agl">0</span> <small>m</small></b>
     <label>VARIO</label><b id="varioBox"><span id="vario">0.0</span> <small>m/s</small></b>
+  </div>
+  <div class="box dist">
+    <label>PARCOURU</label><b><span id="distance">0.00</span> <small>km</small></b>
+    <label>DU DÉCO</label><b><span id="fromStart">0.00</span> <small>km</small></b>
   </div>
   <div class="box tr">
     <label>VITESSE SOL</label><b><span id="speed">0</span> <small>km/h</small></b>
@@ -25,6 +29,7 @@
   <div id="message" class="box hidden"></div>
   <div class="bar">
     <button id="accel">ACCÉLÉRATEUR</button>
+    <button id="ears">OREILLES</button>
     <button id="camera">VUE</button>
     <button id="reserve">SECOURS</button>
     <button id="pause">❚❚</button>
@@ -44,7 +49,7 @@
     <label><input type="checkbox" id="optSound" checked> Son</label>
   </div>
   <button id="fly" class="primary">DÉCOLLER ▶</button>
-  <p class="help">Glisse le doigt vers le bas à gauche ou à droite pour freiner de ce côté. Les deux ensemble pour ralentir et arrondir avant de poser.</p>
+  <p class="help">La hauteur de ton doigt, à gauche ou à droite, c'est la hauteur de ta main : en haut bras levé, en bas frein à fond (la voile décroche).</p>
 </div>
 
 <div id="loading" class="panel hidden"><h2>Chargement du relief…</h2><p id="loadingText">Connexion internet nécessaire.</p><button id="cancel">Retour</button></div>

@@ -15,9 +15,12 @@ export const headingVector = h => ({ x: Math.sin(h), z: -Math.cos(h) });
 
 export function createPilot(x, y, z, heading) {
   return {
-    x, y, z, heading, speed: TRIM, bank: 0, vy: -1.1, vx: 0, vz: 0,
-    stallTime: 0, stalled: false, collapse: 0, collapseTime: 0, reserve: false,
-    brake: 0, flare: 0, t: 0,
+    x, y, z, heading, speed: TRIM, bank: 0, bankRate: 0, vy: -1.1, vx: 0, vz: 0,
+    pitch: 0, pitchRate: 0,          // tangage de la voile : + en arrière, - abattée
+    left: 0, right: 0, accel: 0, flare: 0, t: 0,
+    stalled: false, stallTime: 0, stalledFor: 0,
+    spin: 0, spinTime: 0, spiral: 0,
+    collapse: 0, collapseTime: 0, front: 0, surge: 0, ears: 0, reserve: false,
   };
 }
 
@@ -29,55 +32,112 @@ export function polar(brake, accel) {
   return { speed, sink };
 }
 
+export const STALL_BRAKE = 0.82;   // au-delà, la voile finit par décrocher
+
+/** Abattée : la voile plonge devant le pilote à la sortie d'un décrochage. */
+function dive(p, strength) {
+  p.pitch = -strength;
+  p.pitchRate = 0;
+  p.surge = 1.6;
+}
+
 /**
  * Avance le vol d'un pas.
- * input: { left, right, accel } entre 0 et 1.
+ * input: { left, right, accel } entre 0 et 1, ears : booléen.
  * air: { wx, wz, lift, turbulence } air autour du pilote.
  */
 export function step(p, input, air, dt, random = Math.random) {
   const left = clamp(input.left || 0, 0, 1), right = clamp(input.right || 0, 0, 1);
   const accel = clamp(input.accel || 0, 0, 1);
-  const sym = Math.min(left, right), mean = (left + right) / 2;
+  const sym = Math.min(left, right), mean = (left + right) / 2, diff = right - left;
   p.t += dt;
 
+  // Tangage : freiner cabre la voile, relâcher la fait avancer.
+  const rate = (mean - p.left / 2 - p.right / 2) / dt;
+  p.pitchRate += (mean - (p.left + p.right) / 2) * 1.6 - (accel - p.accel) * 0.8;
+  p.left = left; p.right = right; p.accel = accel;
+  const damping = 0.3 + mean * 0.9;
+  p.pitchRate += (-6.8 * p.pitch - 2 * damping * 2.6 * p.pitchRate) * dt;
+  p.pitch = clamp(p.pitch + p.pitchRate * dt, -0.9, 0.8);
+
   // Arrondi : tirer vite sur les freins convertit la vitesse en portance.
-  const rate = (mean - p.brake) / dt;
-  p.brake = mean;
-  if (rate > 0.3 && !p.stalled) p.flare = Math.min(1.2, p.flare + rate * dt * 1.6 * (p.speed / TRIM));
+  if (rate > 0.3 && !p.stalled && !p.spin) p.flare = Math.min(1.2, p.flare + rate * dt * 1.6 * (p.speed / TRIM));
   p.flare = approach(p.flare, 0, 0.7, dt);
 
-  // Décrochage : les deux freins à fond trop longtemps.
-  p.stallTime = sym > 0.93 ? p.stallTime + dt : 0;
-  if (p.stallTime > 2) p.stalled = true;
-  if (p.stalled && sym < 0.4) { p.stalled = false; p.flare = 0; p.speed = 6; }
+  // Décrochage complet : les deux freins bas.
+  if (!p.reserve) {
+    if (!p.stalled && sym > STALL_BRAKE) p.stallTime += dt * (0.5 + (sym - STALL_BRAKE) / (1 - STALL_BRAKE));
+    else if (!p.stalled) p.stallTime = Math.max(0, p.stallTime - dt * 2);
+    if (p.stallTime > 1.8 && !p.stalled) { p.stalled = true; p.spin = 0; p.pitch = 0.6; p.flare = 0; }
+    if (p.stalled) {
+      p.stalledFor += dt;
+      if (sym < 0.45) { p.stalled = false; p.stallTime = 0; p.stalledFor = 0; p.speed = 6; dive(p, 0.75); }
+    }
 
-  // Fermeture asymétrique en air turbulent. Freiner du côté ouvert opposé ne suffit pas :
-  // on pompe le côté fermé pour rouvrir plus vite.
-  if (!p.collapse && !p.reserve && air.turbulence > 0.45 && random() < (air.turbulence - 0.45) * 0.25 * dt) {
-    p.collapse = random() < 0.5 ? -1 : 1;
-    p.collapseTime = 3.5;
+    // Vrille : un seul frein enfoncé à fond.
+    const deep = left > 0.85 && right < 0.55 ? -1 : right > 0.85 && left < 0.55 ? 1 : 0;
+    if (!p.spin && !p.stalled) {
+      p.spinTime = deep ? p.spinTime + dt : 0;
+      if (p.spinTime > 1.1) { p.spin = deep; p.spiral = 0; }
+    } else if (p.spin) {
+      if ((p.spin < 0 ? left : right) < 0.5) { p.spin = 0; p.spinTime = 0; p.speed = 6; dive(p, 0.55); }
+    }
+  }
+
+  // Sortie d'abattée : sans un coup de frein pour temporiser, l'avant ferme.
+  if (p.surge > 0) {
+    p.surge -= dt;
+    if (mean > 0.2 && mean < 0.75) { p.surge = 0; p.pitchRate *= 0.3; p.pitch *= 0.5; }
+    else if (p.surge <= 0) p.front = 1.6;
+  }
+
+  // Fermetures en air turbulent, plus probables accéléré, moins avec les oreilles.
+  if (!p.collapse && !p.front && !p.reserve && air.turbulence > 0.45 - 0.2 * accel
+      && random() < (air.turbulence - 0.45 + 0.2 * accel) * (input.ears ? 0.1 : 0.28) * dt) {
+    if (accel > 0.5 && random() < 0.35) p.front = 1.8;
+    else {
+      p.collapse = random() < 0.5 ? -1 : 1;
+      p.collapseTime = 3.5;
+    }
   }
   if (p.collapse) {
-    const pump = p.collapse < 0 ? left : right;
-    p.collapseTime -= dt * (1 + 2.5 * pump);
+    // On rouvre en pompant du côté fermé.
+    p.collapseTime -= dt * (1 + 2.5 * (p.collapse < 0 ? left : right));
     if (p.collapseTime <= 0) p.collapse = 0;
   }
+  if (p.front) p.front = Math.max(0, p.front - dt * (1 + 1.5 * sym));
+
+  // Spirale engagée : un virage appuyé et prolongé accélère tout seul.
+  const spiralling = !p.stalled && !p.spin && Math.abs(diff) > 0.45;
+  p.spiral = clamp(p.spiral + (spiralling ? dt / 6 : -dt / 2.5), 0, 1);
+
+  p.ears = approach(p.ears, input.ears ? 1 : 0, 3, dt);
 
   let { speed, sink } = polar(sym, accel);
-  let bankTarget = clamp((right - left) * 0.75, -0.75, 0.75);
+  let bankTarget = clamp(diff * 0.7, -0.7, 0.7);
+  bankTarget += Math.sign(diff) * p.spiral ** 2 * 0.45;
+  sink += p.spiral ** 2 * 9 + p.ears * 1.4 + Math.max(0, -p.pitch) * 2.5;
+  speed += p.spiral * 6 - p.ears * 0.4 + Math.max(0, -p.pitch) * 4 - Math.max(0, p.pitch) * 2;
   if (p.collapse) { bankTarget += p.collapse * 0.35; sink += 2.2; speed -= 1.5; }
-  if (p.stalled) { speed = 2.5; sink = 7; bankTarget = 0; }
-
+  if (p.front) { sink += 3; speed *= 0.6; }
+  if (p.spin) { speed = 3; sink = 6.5; bankTarget = p.spin * 0.25; }
+  if (p.stalled) { speed = 1.2; sink = 7.5; bankTarget = 0; }
   if (p.reserve) {
-    speed = 1; sink = 5.5; bankTarget = 0; p.collapse = 0; p.stalled = false;
+    speed = 1; sink = 5.5; bankTarget = 0;
+    p.collapse = p.front = p.spin = p.spiral = p.surge = p.pitch = 0;
+    p.stalled = false;
   }
-  p.bank = approach(p.bank, bankTarget, 2.2, dt);
-  p.speed = approach(p.speed, speed, 1.4, dt);
 
-  const cos = Math.cos(p.bank);
-  const turn = p.reserve ? 0 : G * Math.tan(p.bank) / Math.max(p.speed, 6);
-  p.heading = (p.heading + turn * dt + 2 * Math.PI) % (2 * Math.PI);
-  sink /= Math.pow(cos, 1.5);
+  // Roulis pendulaire : le pilote balance sous la voile.
+  p.bankRate += (7 * (bankTarget - p.bank) - 3.4 * p.bankRate) * dt;
+  p.bank = clamp(p.bank + p.bankRate * dt, -1.25, 1.25);
+  p.speed = approach(p.speed, Math.max(0, speed), 1.4, dt);
+
+  const cos = Math.cos(Math.min(Math.abs(p.bank), 1.1));
+  let turn = p.reserve ? 0 : G * Math.tan(clamp(p.bank, -1.1, 1.1)) / Math.max(p.speed, 6);
+  if (p.spin) turn = p.spin * 2.4;
+  p.heading = (p.heading + turn * dt + 4 * Math.PI) % (2 * Math.PI);
+  if (!p.spin) sink /= Math.pow(cos, 1.5);
 
   const flareLift = Math.min(p.flare, 1) * 1.3;
   p.vy = approach(p.vy, air.lift - sink + flareLift, 2.5, dt);
@@ -132,6 +192,7 @@ export function airAt(x, y, z, t, weather, heightAt) {
   const wind = windVector(weather.windFrom, weather.windSpeed);
   const ground = heightAt(x, z);
   const agl = Math.max(0, y - ground);
+  const gradient = 0.55 + 0.45 * clamp(agl / 35, 0, 1);   // le vent faiblit près du sol
   const D = 90;
   // La pente est mesurée un peu en amont du vent, là où l'air a commencé à monter.
   const ux = x - wind.x * 8, uz = z - wind.z * 8;
@@ -144,8 +205,8 @@ export function airAt(x, y, z, t, weather, heightAt) {
   const thermal = thermalLift(x, y, z, ground, weather, wind);
   const turbulence = clamp(lee * 1.4 + (weather.windSpeed > 7 ? 0.15 : 0) + Math.max(0, thermal - 2.5) * 0.12, 0, 1);
   return {
-    wx: wind.x * (1 + 0.15 * gust),
-    wz: wind.z * (1 + 0.15 * gust),
+    wx: wind.x * gradient * (1 + 0.15 * gust),
+    wz: wind.z * gradient * (1 + 0.15 * gust),
     lift: ridge + thermal + gust * (0.15 + turbulence * 1.2),
     turbulence,
   };
@@ -156,7 +217,7 @@ export function judgeLanding(p, slope, water) {
   if (water) return { grade: 'water', title: 'Amerrissage', text: 'Tu as fini dans l\'eau.' };
   const ground = Math.hypot(p.vx, p.vz), sink = -p.vy;
   if (p.reserve) return { grade: 'reserve', title: 'Posé sous secours', text: 'Entier, c\'est l\'essentiel.' };
-  if (sink > 3.5 || Math.abs(p.bank) > 0.45 || p.stalled || slope > 0.9 || (slope > 0.45 && ground > 7)) {
+  if (sink > 3.5 || Math.abs(p.bank) > 0.45 || p.stalledFor > 0.8 || p.spin || slope > 0.9 || (slope > 0.45 && ground > 7)) {
     return { grade: 'crash', title: 'Crash', text: 'Arrive les ailes à plat, face au vent, et freine à fond au dernier moment.' };
   }
   if (sink > 1.8 || ground > 6) {

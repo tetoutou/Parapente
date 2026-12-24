@@ -12,13 +12,20 @@ button.primary, button.on { background: #ff7a1a; border-color: #ff7a1a; font-wei
 .tl { left: max(10px, env(safe-area-inset-left)); top: 10px; min-width: 104px; }
 .tr { right: max(10px, env(safe-area-inset-right)); top: 10px; min-width: 104px; }
 #targetArrow, #windArrow { display: inline-block; }
-#message { left: 50%; top: 12px; transform: translateX(-50%); font-size: 13px; white-space: nowrap; }
+#message { left: 50%; top: 62px; transform: translateX(-50%); font-size: 13px; white-space: nowrap; }
 .brake { position: absolute; top: 0; bottom: 0; width: 30%; touch-action: none; }
 #zoneL { left: 0; } #zoneR { right: 0; }
-.brake span { position: absolute; bottom: 22px; left: 50%; transform: translateX(-50%); width: 92px; height: 92px; border-radius: 50%; border: 1px solid rgba(255,255,255,.25); background: rgba(10,18,30,.4); display: flex; align-items: center; justify-content: center; text-align: center; font-size: 11px; }
-.brake .fill { position: absolute; top: 25%; height: 50%; width: 8px; border-radius: 4px; background: rgba(255,255,255,.2); --v: 0%; }
-#zoneL .fill { left: 14px; } #zoneR .fill { right: 14px; }
-.brake .fill::after { content: ''; position: absolute; left: 0; right: 0; top: 0; height: var(--v); border-radius: 4px; background: #ff7a1a; }
+.brake { --v: 0; }
+.brake span { position: absolute; bottom: 8px; width: 62px; text-align: center; font-size: 10px; text-shadow: 0 1px 3px #000; }
+.brake em { font-style: normal; font-weight: 700; font-size: 13px; }
+.brake .track { position: absolute; top: 37%; height: 50%; width: 8px; border-radius: 4px; background: linear-gradient(rgba(255,255,255,.3) 82%, rgba(255,70,50,.75) 82%); }
+.brake .track i { position: absolute; left: -13px; width: 34px; height: 34px; margin-top: -17px; top: calc(var(--v) * 100%); border-radius: 50%; border: 3px solid #fff; background: #ff7a1a; }
+.brake.danger .track i { background: #e3261c; }
+#zoneL .track { left: max(26px, env(safe-area-inset-left)); } #zoneR .track { right: max(26px, env(safe-area-inset-right)); }
+#zoneL span { left: 0; } #zoneR span { right: 0; }
+.dist { left: max(10px, env(safe-area-inset-left)); top: 0; min-width: 104px; display: none; }
+.dist b { font-size: 17px; }
+#hud .dist { display: block; left: 128px; top: 10px; }
 .bar { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; }
 .bar button { background-color: rgba(10,18,30,.6); font-size: 11px; white-space: nowrap; }
 .bar button.on { background-color: #ff7a1a; }

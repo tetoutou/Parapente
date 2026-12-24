@@ -7,105 +7,106 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 
 // ---------- Voile ----------
-const CELLS = 46, PER_CELL = 5, CHORD_STEPS = 22;
-const ARC = 1.08, RADIUS = 6.5, HEIGHT = 6.5, INTAKE = 0.07;
+const CELLS = 48, PER_CELL = 4, CHORD_STEPS = 20;
+const ARC = 0.93, RADIUS = 7.1, HEIGHT = 7.1, INTAKE = 0.06;
 
 /** Point de la voile. s : envergure (-1..1), c : corde (0 bord d'attaque, 1 bord de fuite). */
 function wingPoint(out, s, c, top, billow, pose) {
+  const a = Math.abs(s);
   const th = s * ARC;
-  const chord = 2.55 * Math.sqrt(1 - s * s * 0.87);
-  const half = 5 * 0.17 * (0.2969 * Math.sqrt(c) - 0.126 * c - 0.3516 * c * c + 0.2843 * c ** 3 - 0.1015 * c ** 4);
-  const camber = 0.14 * c * (1 - c);
-  // Entre deux nervures, le tissu gonfle.
-  const puff = Math.sin(billow * Math.PI) * 0.028 * smooth(0, 0.08, c) * (1 - smooth(0.75, 1, c));
-  let offset = (camber + (top ? half : -half * 0.55)) * chord + (top ? puff : -puff * 0.7);
+  const chord = 3.05 * Math.pow(1 - a ** 2.4 * 0.9, 0.62);      // plan elliptique, bouts fins
+  const half = 5 * 0.16 * (0.2969 * Math.sqrt(c) - 0.126 * c - 0.3516 * c * c + 0.2843 * c ** 3 - 0.1015 * c ** 4);
+  const camber = 0.13 * c * (1 - c);
+  const puff = Math.sin(billow * Math.PI) * 0.018 * smooth(0, 0.08, c) * (1 - smooth(0.7, 1, c));
+  let offset = (camber + (top ? half : -half * 0.5)) * chord * (1 - 0.35 * a * a) + (top ? puff : -puff * 0.6);
 
   // Frein : le bord de fuite se rabat.
   const brake = s < 0 ? pose.left : pose.right;
-  const flap = brake * smooth(0.6, 1, c) ** 2 * smooth(0.12, 0.45, Math.abs(s)) * (1 - 0.5 * smooth(0.85, 1, Math.abs(s)));
-  offset -= flap * 0.42 * chord * 0.5;
+  const flap = brake * smooth(0.55, 1, c) ** 2 * smooth(0.08, 0.4, a) * (1 - 0.5 * smooth(0.85, 1, a));
+  offset -= flap * 0.3 * chord;
 
-  // Fermeture : le bout d'aile concerné se replie sous la voile.
-  const fold = pose.collapse ? pose.fold * smooth(0.25, 0.75, s * pose.side) * (1 - c * 0.45) : 0;
-  const r = RADIUS + offset - fold * (1.3 + 0.12 * Math.sin(s * 31 + c * 17));
+  // Replis : fermeture d'un côté, oreilles aux deux bouts, frontale au bord d'attaque.
+  const side = pose.collapse ? pose.fold * smooth(0.2, 0.7, s * pose.side) * (1 - c * 0.45) : 0;
+  const ears = pose.ears * smooth(0.66, 0.84, a) * (1 - c * 0.3);
+  const front = pose.front * (1 - smooth(0.05, 0.6, c)) * (1 - 0.6 * a);
+  const stall = pose.stall * Math.sin(s * 23 + c * 9) * 0.22 + pose.stall * a * a * 0.9;
+  const fold = Math.max(side, ears);
+  const r = RADIUS + offset - fold * (1.35 + 0.1 * Math.sin(s * 31 + c * 17)) - front * 0.9 + stall;
 
-  out.set(Math.sin(th) * r * (1 - fold * 0.18), Math.cos(th) * r - RADIUS + HEIGHT,
-    (c - 0.34) * chord + s * s * 0.6 + fold * 0.7 - flap * 0.05);
-  return out;
+  const x = Math.sin(th) * r * (1 - fold * 0.12 - pose.stall * 0.18);
+  let y = Math.cos(th) * r - RADIUS + HEIGHT - pose.stall * (1 - a) * 0.5;
+  let z = (c - 0.36) * chord + a ** 2.2 * 0.75 + fold * 0.7 - flap * 0.08 + front * 0.6
+    + pose.stall * (0.7 * (1 - a) - a * a * 0.8);
+  // Décrochage d'un seul côté (vrille) : la demi-aile part en arrière.
+  if (pose.spin * s > 0) { z += a * 1.6; y -= a * 0.4; }
+
+  // Tangage autour des élévateurs.
+  const cos = Math.cos(pose.pitch), sin = Math.sin(pose.pitch), h = y - 0.7;
+  return out.set(x, 0.7 + h * cos - z * sin, h * sin + z * cos);
 }
 
-/** Tissu peint : panneaux de couleur, coutures et grain. */
+/** Tissu peint. u suit l'envergure, v la corde (0 = bord d'attaque). */
 function wingTexture(top) {
   const W = 2048, H = 512;
   const canvas = document.createElement('canvas');
   canvas.width = W; canvas.height = H;
   const g = canvas.getContext('2d');
-  g.fillStyle = top ? '#f15a1c' : '#f3f0e8';
-  g.fillRect(0, 0, W, H);
-
-  // u suit l'envergure, v la corde (0 en haut = bord d'attaque).
-  const swoosh = (color, v0, v1, bend) => {
-    g.fillStyle = color;
+  const gradient = (c0, c1, c2) => {
+    const gr = g.createLinearGradient(0, 0, W, 0);
+    gr.addColorStop(0, c0); gr.addColorStop(0.5, c1); gr.addColorStop(1, c2 ?? c0);
+    return gr;
+  };
+  /** Aplat symétrique entre deux courbes : [bout, milieu] en fractions de corde. */
+  const band = (style, [e0, m0], [e1, m1]) => {
+    g.fillStyle = style;
     g.beginPath();
-    g.moveTo(0, v0 * H);
-    g.bezierCurveTo(W * 0.25, (v0 - bend) * H, W * 0.4, (v0 - bend) * H, W * 0.5, (v0 - bend) * H);
-    g.bezierCurveTo(W * 0.6, (v0 - bend) * H, W * 0.75, (v0 - bend) * H, W, v0 * H);
-    g.lineTo(W, v1 * H);
-    g.bezierCurveTo(W * 0.75, (v1 - bend) * H, W * 0.6, (v1 - bend) * H, W * 0.5, (v1 - bend) * H);
-    g.bezierCurveTo(W * 0.4, (v1 - bend) * H, W * 0.25, (v1 - bend) * H, 0, v1 * H);
+    g.moveTo(0, e0 * H);
+    g.bezierCurveTo(W * 0.2, e0 * H, W * 0.3, m0 * H, W * 0.5, m0 * H);
+    g.bezierCurveTo(W * 0.7, m0 * H, W * 0.8, e0 * H, W, e0 * H);
+    g.lineTo(W, e1 * H);
+    g.bezierCurveTo(W * 0.8, e1 * H, W * 0.7, m1 * H, W * 0.5, m1 * H);
+    g.bezierCurveTo(W * 0.3, m1 * H, W * 0.2, e1 * H, 0, e1 * H);
+    g.closePath();
     g.fill();
   };
+  g.fillStyle = '#f6f4ee';
+  g.fillRect(0, 0, W, H);
   if (top) {
-    swoosh('#ffb21f', 0.62, 1.4, 0.34);
-    swoosh('#f7f3ea', 0.66, 0.73, 0.4);
-    swoosh('#d5271b', -0.2, 0.12, -0.02);
+    band(gradient('#c4161c', '#ff6a13'), [0, 0], [1.1, 0.56]);
+    band('#10284a', [1.1, 0.56], [1.25, 0.67]);
+    band('#ffb81c', [0.62, 0.27], [0.86, 0.4]);
+    band('#f6f4ee', [0.86, 0.4], [0.93, 0.44]);
+    band('#10284a', [0, 0], [0.24, 0.09]);
   } else {
-    swoosh('#f15a1c', 0.55, 0.85, 0.33);
-    swoosh('#14335f', 0.86, 0.95, 0.33);
-    swoosh('#d5271b', -0.2, 0.17, 0);
+    band(gradient('#c4161c', '#ff6a13'), [0, 0.02], [0.3, 0.14]);
+    band(gradient('#c4161c', '#ff7a1a'), [0.95, 0.4], [0.35, 0.66]);
+    band('#10284a', [0.99, 0.66], [0.99, 0.71]);
   }
-  // Stabilos (bouts d'aile)
-  for (const [x0, x1] of [[0, 0.085], [0.915, 1]]) {
-    g.fillStyle = '#14335f';
+  for (const [x0, x1] of [[0, 0.055], [0.945, 1]]) {
+    g.fillStyle = '#10284a';
     g.fillRect(x0 * W, 0, (x1 - x0) * W, H);
   }
   if (!top) {
-    g.fillStyle = '#14335f';
-    g.font = 'italic 900 92px system-ui, sans-serif';
+    g.fillStyle = '#10284a';
+    g.font = 'italic 900 104px system-ui, sans-serif';
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    for (const x of [0.31, 0.69]) {
-      g.save();
-      g.translate(x * W, 0.4 * H);
-      g.scale(-1, 1);          // se lit à l'endroit vu de dessous
-      g.fillText('AÉRA', 0, 0);
-      g.restore();
-    }
+    g.fillText('AÉRA', 0.5 * W, 0.26 * H);
   }
-  // Coutures le long des nervures, en transparence sur l'intrados.
+  // Nervures, vues en transparence.
   for (let i = 0; i <= CELLS; i++) {
     const x = i / CELLS * W;
-    if (!top) {
-      const shade = g.createLinearGradient(x - 9, 0, x + 9, 0);
-      shade.addColorStop(0, 'rgba(60,20,0,0)');
-      shade.addColorStop(0.5, 'rgba(60,20,0,.2)');
-      shade.addColorStop(1, 'rgba(60,20,0,0)');
-      g.fillStyle = shade;
-      g.fillRect(x - 9, 0, 18, H);
-    }
-    g.fillStyle = 'rgba(30,10,0,.35)';
+    const shade = g.createLinearGradient(x - 12, 0, x + 12, 0);
+    shade.addColorStop(0, 'rgba(50,20,10,0)');
+    shade.addColorStop(0.5, `rgba(50,20,10,${top ? 0.1 : 0.17})`);
+    shade.addColorStop(1, 'rgba(50,20,10,0)');
+    g.fillStyle = shade;
+    g.fillRect(x - 12, 0, 24, H);
+    g.fillStyle = 'rgba(30,10,0,.22)';
     g.fillRect(x - 1, 0, 2, H);
   }
-  // Coutures transversales et bord de fuite
-  g.fillStyle = 'rgba(30,10,0,.3)';
-  for (const v of [0.12, 0.42]) g.fillRect(0, v * H, W, 2);
-  g.fillStyle = 'rgba(20,20,30,.75)';
-  g.fillRect(0, H - 7, W, 7);
-  // Grain « ripstop »
-  g.strokeStyle = 'rgba(255,255,255,.07)';
-  g.lineWidth = 1;
-  for (let x = 0; x < W; x += 9) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke(); }
-  for (let y = 0; y < H; y += 9) { g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); }
+  g.fillStyle = 'rgba(20,20,30,.7)';
+  g.fillRect(0, H - 6, W, 6);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -152,26 +153,25 @@ function sheet(rows, place, material) {
 
 function fabric(map, glow) {
   return new THREE.MeshStandardMaterial({
-    map, side: THREE.DoubleSide, roughness: 0.48, metalness: 0,
+    map, side: THREE.DoubleSide, roughness: 0.42, metalness: 0,
     emissive: 0xffffff, emissiveMap: map, emissiveIntensity: glow,   // tissu translucide
   });
 }
 
 function createWing() {
   const group = new THREE.Group();
-  const curve = t => t * t * 0.6 + t * 0.4;           // plus de points vers le bord d'attaque
+  const curve = t => t * t * 0.6 + t * 0.4;
   const upperC = t => curve(t);
   const lowerC = t => INTAKE + (1 - INTAKE) * curve(t);
   const sheets = [
     sheet(CHORD_STEPS, { c: upperC, point: (o, s, t, b, pose) => wingPoint(o, s, upperC(t), true, b, pose) },
-      fabric(wingTexture(true), 0.26)),
+      fabric(wingTexture(true), 0.24)),
     sheet(CHORD_STEPS, { c: lowerC, point: (o, s, t, b, pose) => wingPoint(o, s, lowerC(t), false, b, pose) },
-      fabric(wingTexture(false), 0.62)),
-    // Fond sombre des bouches d'alvéoles, visible de face.
+      fabric(wingTexture(false), 0.55)),
     sheet(1, {
       c: () => 0.5,
       point: (o, s, t, b, pose) => wingPoint(o, s, INTAKE * (1 + (1 - t)), t === 0, b, pose),
-    }, new THREE.MeshBasicMaterial({ color: 0x2a140c, side: THREE.DoubleSide })),
+    }, new THREE.MeshBasicMaterial({ color: 0x241008, side: THREE.DoubleSide })),
   ];
   group.add(...sheets);
   return { group, shape: pose => sheets.forEach(m => m.userData.shape(pose)) };
@@ -180,17 +180,19 @@ function createWing() {
 // ---------- Suspentes ----------
 const RISER_TOP = side => V(side * 0.23, 0.72, -0.02);
 
+/** Suspentage épuré d'une voile moderne : deux plans et les freins. */
 function createLines() {
-  const rows = [{ c: 0.09, color: 0xd9342b }, { c: 0.3, color: 0xf2c521 }, { c: 0.6, color: 0x2463c4 }];
-  const pairs = [[0.07, 0.17, 0.27, 0.37], [0.47, 0.57, 0.67, 0.77], [0.85, 0.92]];
-  const MAX = 1000;
+  const rows = [{ c: 0.1, color: 0xe0442f }, { c: 0.58, color: 0x2f6fd0 }];
+  const forks = [[[0.1, 0.26], [0.42, 0.56]], [[0.68, 0.78], [0.86, 0.94]]];
+  const MAX = 300;
   const positions = new Float32Array(MAX * 3), colors = new Float32Array(MAX * 3);
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  const lines = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ vertexColors: true }));
+  const lines = new THREE.LineSegments(geo,
+    new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.72 }));
   lines.frustumCulled = false;
-  const color = new THREE.Color(), thin = new THREE.Color(0x2c3038);
+  const color = new THREE.Color(), thin = new THREE.Color(0x3a404a);
 
   const shape = (pose, hands) => {
     let n = 0;
@@ -207,30 +209,23 @@ function createLines() {
       const riser = RISER_TOP(side);
       for (const row of rows) {
         color.set(row.color);
-        for (const group of pairs) {
-          const ends = group.map(s => at(side * s, row.c));
-          const nodes = [];
-          for (let i = 0; i < ends.length; i += 2) {
-            const node = mean([ends[i], ends[i + 1]]).lerp(riser, 0.22);
-            nodes.push(node);
-            seg(node, ends[i], thin);
-            seg(node, ends[i + 1], thin);
-          }
-          const low = mean(nodes.map(p => p.clone())).lerp(riser, 0.55);
+        for (const group of forks) {
+          const nodes = group.map(pair => {
+            const ends = pair.map(s => at(side * s, row.c));
+            const node = mean(ends.map(e => e.clone())).lerp(riser, 0.3);
+            ends.forEach(e => seg(node, e, thin));
+            return node;
+          });
+          const low = mean(nodes.map(p => p.clone())).lerp(riser, 0.45);
           nodes.forEach(node => seg(low, node, thin));
           seg(riser, low, color);
         }
       }
-      // Suspentes de frein : du bord de fuite jusqu'à la poignée.
       const hand = hands[side < 0 ? 0 : 1];
-      const pulley = V(side * 0.3, 0.95, 0.12);
-      color.set(0xff7a1a);
-      seg(hand, pulley, color);
-      for (const [a, b, c] of [[0.2, 0.3, 0.4], [0.5, 0.6, 0.7], [0.78, 0.86, 0.93]]) {
-        const node = mean([at(side * a, 1), at(side * b, 1), at(side * c, 1)]).lerp(pulley, 0.3);
-        for (const s of [a, b, c]) seg(node, at(side * s, 1), thin);
-        seg(pulley, node, thin);
-      }
+      color.set(0xff8a2a);
+      const node = at(side * 0.55, 1).lerp(hand, 0.45);
+      seg(hand, node, color);
+      for (const s of [0.24, 0.46, 0.68, 0.88]) seg(node, at(side * s, 1), thin);
     }
     geo.setDrawRange(0, n);
     geo.attributes.position.needsUpdate = true;
@@ -458,20 +453,27 @@ export function createGlider() {
   reserve.visible = false;
   root.add(canopy, pilot.group, reserve);
 
-  const pose = { left: 0, right: 0, side: 0, fold: 0, collapse: false };
+  const pose = { left: 0, right: 0, side: 0, fold: 0, collapse: false, ears: 0, front: 0, stall: 0, spin: 0, pitch: 0 };
   let drawn = '';
-  root.userData.pose = ({ left = 0, right = 0, collapse = 0, reserve: open = false }) => {
+  root.userData.pose = ({ left = 0, right = 0, collapse = 0, reserve: open = false,
+    ears = 0, front = 0, stall = false, spin = 0, pitch = 0 }) => {
     // Lissage : la voile et les bras ne sautent pas d'une position à l'autre.
     pose.left += (left - pose.left) * 0.18;
     pose.right += (right - pose.right) * 0.18;
     if (collapse) pose.side = collapse;
     pose.fold += ((collapse ? 1 : 0) - pose.fold) * (collapse ? 0.2 : 0.08);
     pose.collapse = pose.fold > 0.01;
+    pose.ears = ears;
+    pose.front += ((front ? 1 : 0) - pose.front) * 0.15;
+    pose.stall += ((stall ? 1 : 0) - pose.stall) * 0.1;
+    pose.spin = spin;
+    pose.pitch = pitch * 0.7;
     reserve.visible = open;
     canopy.visible = !open;
     pilot.head.rotation.set(0, (pose.left - pose.right) * 0.5, 0);
     pilot.group.rotation.z = (pose.left - pose.right) * 0.12;   // appui sellette
-    const key = [pose.left, pose.right, pose.fold * pose.side].map(v => v.toFixed(2)).join();
+    const key = [pose.left, pose.right, pose.fold * pose.side, pose.ears, pose.front, pose.stall, pose.spin, pose.pitch]
+      .map(v => v.toFixed(2)).join();
     if (key === drawn) return;
     drawn = key;
     const hands = pilot.moveArms(pose).map(h => h.clone().applyEuler(pilot.group.rotation));

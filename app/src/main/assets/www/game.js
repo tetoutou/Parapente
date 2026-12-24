@@ -88,15 +88,18 @@ function updateClouds() {
 }
 
 // ---------- Commandes ----------
-const input = { left: 0, right: 0, accel: 0 };
+const input = { left: 0, right: 0, accel: 0, ears: false };
 const keys = new Set();
+// Manettes de frein : la hauteur du doigt donne la position de la main.
+const BRAKE_TOP = 0.37, BRAKE_BOTTOM = 0.87;       // fractions de la hauteur d'écran
 for (const [id, side] of [['zoneL', 'left'], ['zoneR', 'right']]) {
   const zone = $(id);
-  let pointer = null, startY = 0;
-  zone.addEventListener('pointerdown', e => { pointer = e.pointerId; startY = e.clientY; zone.setPointerCapture(pointer); });
-  zone.addEventListener('pointermove', e => {
-    if (e.pointerId === pointer) input[side] = Math.min(1, Math.max(0, (e.clientY - startY) / (innerHeight * 0.4)));
-  });
+  let pointer = null;
+  const set = e => {
+    input[side] = Math.min(1, Math.max(0, (e.clientY / innerHeight - BRAKE_TOP) / (BRAKE_BOTTOM - BRAKE_TOP)));
+  };
+  zone.addEventListener('pointerdown', e => { pointer = e.pointerId; zone.setPointerCapture(pointer); set(e); });
+  zone.addEventListener('pointermove', e => { if (e.pointerId === pointer) set(e); });
   const release = e => { if (e.pointerId === pointer) { pointer = null; input[side] = 0; } };
   zone.addEventListener('pointerup', release);
   zone.addEventListener('pointercancel', release);
@@ -107,6 +110,7 @@ const controls = () => ({
   left: keys.has('ArrowLeft') || keys.has('ArrowDown') ? 1 : input.left,
   right: keys.has('ArrowRight') || keys.has('ArrowDown') ? 1 : input.right,
   accel: keys.has('ArrowUp') ? 1 : input.accel,
+  ears: input.ears,
 });
 
 // ---------- Son ----------
@@ -138,7 +142,11 @@ function updateAudio(dt) {
   audio.wind.gain.setTargetAtTime(0.02 + pilot.speed * 0.006, t, 0.1);
   audio.filter.frequency.setTargetAtTime(250 + pilot.speed * 45, t, 0.1);
   let gain = 0;
-  if (pilot.vy > 0.2) {                       // bips de montée
+  if (Math.min(pilot.left, pilot.right) > 0.7 && !pilot.stalled && pilot.y - height(pilot.x, pilot.z) > 15) {
+    audio.phase = (audio.phase + dt * 9) % 1;   // alarme de basse vitesse
+    gain = audio.phase < 0.5 ? 0.04 : 0;
+    audio.osc.frequency.setTargetAtTime(330, t, 0.02);
+  } else if (pilot.vy > 0.2) {                       // bips de montée
     audio.phase = (audio.phase + dt * (2 + pilot.vy * 1.5)) % 1;
     gain = audio.phase < 0.5 ? 0.04 : 0;
     audio.osc.frequency.setTargetAtTime(600 + pilot.vy * 180, t, 0.05);
@@ -209,11 +217,13 @@ async function start() {
   };
   pilot = createPilot(x, Math.max(height(0, 0) + 25, ground + 50), z, heading);
   target = site.landing ? terrain.local(...site.landing) : null;
-  stats = { time: 0, maxAlt: pilot.y, distance: 0 };
+  stats = { time: 0, maxAlt: pilot.y, distance: 0, x: pilot.x, z: pilot.z };
   camDir.set(dir.x, 0, dir.z);
   camera.position.set(x - dir.x * 16, pilot.y + 6, z - dir.z * 16);
   input.accel = 0;
+  input.ears = false;
   $('accel').classList.remove('on');
+  $('ears').classList.remove('on');
   show('targetLabel', !!target); show('targetBox', !!target);
   terrain.update(x, z);
 }
@@ -268,6 +278,8 @@ function hud(air, agl) {
   $('varioBox').style.color = pilot.vy > 0.1 ? '#5dff8f' : pilot.vy < -2.5 ? '#ff6b5d' : '#fff';
   $('speed').textContent = Math.round(Math.hypot(pilot.vx, pilot.vz) * 3.6);
   $('wind').textContent = Math.round(weather.windSpeed * 3.6);
+  $('distance').textContent = (stats.distance / 1000).toFixed(2);
+  $('fromStart').textContent = (Math.hypot(pilot.x - stats.x, pilot.z - stats.z) / 1000).toFixed(2);
   arrow($('windArrow'), air.wx, air.wz);
   if (target) {
     const dx = target.x - pilot.x, dz = target.z - pilot.z, d = Math.hypot(dx, dz);
@@ -275,11 +287,20 @@ function hud(air, agl) {
     arrow($('targetArrow'), dx, dz);
   }
   const c = controls();
-  $('zoneL').querySelector('.fill').style.setProperty('--v', `${c.left * 100}%`);
-  $('zoneR').querySelector('.fill').style.setProperty('--v', `${c.right * 100}%`);
+  for (const [id, v] of [['zoneL', c.left], ['zoneR', c.right]]) {
+    $(id).style.setProperty('--v', v);
+    $(id).querySelector('em').textContent = `${Math.round(v * 100)} %`;
+    $(id).classList.toggle('danger', v > 0.82);
+  }
+  const low = Math.min(c.left, c.right);
   const text = pilot.reserve ? 'Parachute de secours ouvert'
-    : pilot.stalled ? 'DÉCROCHAGE : relève les mains !'
+    : pilot.stalled ? 'DÉCROCHAGE : remonte les mains !'
+    : pilot.spin ? `VRILLE : relève la main ${pilot.spin < 0 ? 'gauche' : 'droite'} !`
+    : pilot.front ? 'FERMETURE FRONTALE'
+    : pilot.surge > 0 ? 'ABATTÉE : un coup de frein pour temporiser !'
     : pilot.collapse ? `FERMETURE à ${pilot.collapse < 0 ? 'gauche' : 'droite'} : freine de ce côté !`
+    : pilot.spiral > 0.55 ? 'SPIRALE ENGAGÉE : relâche doucement'
+    : low > 0.7 && agl > 5 ? 'Vitesse très basse : risque de décrochage'
     : agl < 25 ? 'Prépare l\'arrondi'
     : air.turbulence > 0.5 ? 'Turbulences : tu es sous le vent'
     : '';
@@ -299,11 +320,11 @@ function updateCamera(dt) {
     camera.lookAt(p.x + dir.x * 20, p.y - 2, p.z + dir.z * 20);
     return;
   }
-  const back = cameraMode === 2 ? 45 : 11.5;
-  const want = new THREE.Vector3(p.x, p.y + back * 0.36, p.z).addScaledVector(camDir, -back);
+  const back = cameraMode === 2 ? 45 : 12;
+  const want = new THREE.Vector3(p.x, p.y + 6 + back * 0.4, p.z).addScaledVector(camDir, -back);
   want.y = Math.max(want.y, height(want.x, want.z) + 3);
   camera.position.copy(want);
-  camera.lookAt(p.x + camDir.x * 30, p.y + 0.2, p.z + camDir.z * 30);
+  camera.lookAt(p.x + camDir.x * 30, p.y - 4, p.z + camDir.z * 30);
 }
 
 let last = performance.now(), terrainTimer = 0;
@@ -330,7 +351,10 @@ function frame(now) {
     stats.maxAlt = Math.max(stats.maxAlt, pilot.y);
     stats.distance += Math.hypot(pilot.x - px, pilot.z - pz);
     const agl = pilot.y - height(pilot.x, pilot.z) - 1;
-    glider.userData.pose({ ...c, collapse: pilot.collapse, reserve: pilot.reserve });
+    glider.userData.pose({
+      ...c, collapse: pilot.collapse, reserve: pilot.reserve, ears: pilot.ears, front: pilot.front,
+      stall: pilot.stalled, spin: pilot.spin, pitch: pilot.pitch,
+    });
     hud(air, Math.max(0, agl));
     updateAudio(dt);
     updateClouds();
@@ -338,7 +362,7 @@ function frame(now) {
   }
   if (pilot && state !== 'loading' && state !== 'menu') {
     glider.position.set(pilot.x, pilot.y, pilot.z);
-    glider.rotation.set(pilot.stalled ? 0.4 : 0, -pilot.heading, -pilot.bank, 'YXZ');
+    glider.rotation.set(0, -pilot.heading, -pilot.bank, 'YXZ');
     updateCamera(dt);
   }
   sky.position.copy(camera.position);
@@ -365,6 +389,10 @@ $('camera').onclick = () => { cameraMode = (cameraMode + 1) % 3; };
 $('accel').onclick = () => {
   input.accel = input.accel ? 0 : 1;
   $('accel').classList.toggle('on', !!input.accel);
+};
+$('ears').onclick = () => {
+  input.ears = !input.ears;
+  $('ears').classList.toggle('on', input.ears);
 };
 $('reserve').onclick = () => { if (state === 'flying') pilot.reserve = true; };
 document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'flying') screen('paused'); });
