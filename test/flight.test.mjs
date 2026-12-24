@@ -1,0 +1,79 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createPilot, step, airAt, windVector, thermalInCell, thermalLift, judgeLanding } from '../app/src/main/assets/www/flight.js';
+
+const calm = { wx: 0, wz: 0, lift: 0, turbulence: 0 };
+const fly = (p, input, seconds, air = calm) => {
+  for (let i = 0; i < seconds * 60; i++) step(p, input, air, 1 / 60, () => 1);
+  return p;
+};
+
+test('bras hauts : environ 38 km/h et 1,1 m/s de chute', () => {
+  const p = fly(createPilot(0, 1000, 0, 0), {}, 20);
+  assert.ok(Math.abs(p.speed - 10.5) < 0.1);
+  assert.ok(Math.abs(p.vy + 1.1) < 0.05);
+  assert.ok(p.z < -200, 'cap au nord');
+});
+
+test('frein droit : virage à droite', () => {
+  const p = fly(createPilot(0, 1000, 0, 0), { right: 0.6 }, 4);
+  assert.ok(p.bank > 0.2);
+  assert.ok(p.heading > 0.5 && p.heading < Math.PI * 1.5);
+});
+
+test('accélérateur : plus vite, chute plus', () => {
+  const p = fly(createPilot(0, 1000, 0, 0), { accel: 1 }, 15);
+  assert.ok(p.speed > 14 && p.vy < -1.8);
+});
+
+test('freins à fond trop longtemps : décrochage, puis reprise', () => {
+  const p = fly(createPilot(0, 1000, 0, 0), { left: 1, right: 1 }, 5);
+  assert.ok(p.stalled && p.vy < -5);
+  fly(p, {}, 8);
+  assert.ok(!p.stalled && p.speed > 10);
+});
+
+test('l\'arrondi réduit la chute et la vitesse', () => {
+  const p = fly(createPilot(0, 1000, 0, 0), {}, 10);
+  for (let i = 0; i < 60; i++) {
+    const b = Math.min(1, i / 36);
+    step(p, { left: b, right: b }, calm, 1 / 60, () => 1);
+  }
+  const r = judgeLanding(p, 0, false);
+  assert.equal(r.grade, 'good', `vy=${p.vy} v=${Math.hypot(p.vx, p.vz)}`);
+});
+
+test('poser sans freiner par vent nul est brutal', () => {
+  const p = fly(createPilot(0, 1000, 0, 0), {}, 10);
+  assert.equal(judgeLanding(p, 0, false).grade, 'hard');
+});
+
+test('vent d\'ouest : pousse vers l\'est', () => {
+  const w = windVector(270, 5);
+  assert.ok(w.x > 4.9 && Math.abs(w.z) < 1e-9);
+});
+
+test('ascendance au vent d\'une pente, descendance sous le vent', () => {
+  const hill = x => Math.max(0, Math.min(400, x * 0.5));   // monte vers l'est
+  const w = { windFrom: 270, windSpeed: 6, thermal: 0, ceiling: 2000, seed: 1 };
+  assert.ok(airAt(300, 180, 0, 0, w, hill).lift > 1.5);
+  const lee = airAt(300, 180, 0, 0, { ...w, windFrom: 90 }, hill);
+  assert.ok(lee.lift < -1 && lee.turbulence > 0.5);
+});
+
+test('un thermique porte en son centre et pas au-dessus du plafond', () => {
+  const w = { thermal: 3, ceiling: 2000, seed: 3 };
+  let t;
+  for (let i = 0; !t; i++) t = thermalInCell(i, 0, w);
+  const still = { x: 0, z: 0 };
+  assert.ok(thermalLift(t.x, 800, t.z, 500, w, still) > 1);
+  assert.equal(thermalLift(t.x, 2100, t.z, 500, w, still), 0);
+});
+
+test('secours : descente verticale lente', () => {
+  const p = createPilot(0, 1000, 0, 0);
+  p.reserve = true;
+  fly(p, {}, 10);
+  assert.ok(Math.abs(p.vy + 5.5) < 0.2);
+  assert.equal(judgeLanding(p, 0, false).grade, 'reserve');
+});

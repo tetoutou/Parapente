@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Parapente</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="view"></canvas>
+
+<div id="hud" class="hidden">
+  <div id="zoneL" class="brake"><div class="fill"></div><span>FREIN<br>GAUCHE</span></div>
+  <div id="zoneR" class="brake"><div class="fill"></div><span>FREIN<br>DROIT</span></div>
+  <div class="box tl">
+    <label>ALTITUDE</label><b><span id="alt">0</span> <small>m</small></b>
+    <label>HAUTEUR SOL</label><b><span id="agl">0</span> <small>m</small></b>
+    <label>VARIO</label><b id="varioBox"><span id="vario">0.0</span> <small>m/s</small></b>
+  </div>
+  <div class="box tr">
+    <label>VITESSE SOL</label><b><span id="speed">0</span> <small>km/h</small></b>
+    <label>VENT</label><b><span id="windArrow">↑</span> <span id="wind">0</span> <small>km/h</small></b>
+    <label id="targetLabel">ATTERRO</label><b id="targetBox"><span id="targetArrow">↑</span> <span id="target">0</span></b>
+  </div>
+  <div id="message" class="box hidden"></div>
+  <div class="bar">
+    <button id="accel">ACCÉLÉRATEUR</button>
+    <button id="camera">VUE</button>
+    <button id="reserve">SECOURS</button>
+    <button id="pause">❚❚</button>
+  </div>
+</div>
+
+<div id="menu" class="panel">
+  <h1>Parapente</h1>
+  <div id="sites"></div>
+  <div class="options">
+    <label>Vent <select id="optWind">
+      <option value="1.5">Calme</option><option value="3.5" selected>Modéré</option><option value="6.5">Fort</option>
+    </select></label>
+    <label>Thermiques <select id="optThermal">
+      <option value="0">Aucun</option><option value="2">Doux</option><option value="3.2" selected>Moyens</option><option value="5">Forts</option>
+    </select></label>
+    <label><input type="checkbox" id="optSound" checked> Son</label>
+  </div>
+  <button id="fly" class="primary">DÉCOLLER ▶</button>
+  <p class="help">Glisse le doigt vers le bas à gauche ou à droite pour freiner de ce côté. Les deux ensemble pour ralentir et arrondir avant de poser.</p>
+</div>
+
+<div id="loading" class="panel hidden"><h2>Chargement du relief…</h2><p id="loadingText">Connexion internet nécessaire.</p><button id="cancel">Retour</button></div>
+<div id="paused" class="panel hidden"><h2>Pause</h2><button id="resume" class="primary">Reprendre</button><button class="toMenu">Menu</button></div>
+<div id="result" class="panel hidden"><h2 id="resultTitle"></h2><p id="resultText"></p><p id="resultStats"></p><button id="again" class="primary">Recommencer</button><button class="toMenu">Menu</button></div>
+
+<div id="credits">Photos © IGN · Relief : Terrain Tiles (Mapzen, données SRTM, EU-DEM et autres)</div>
+<script type="module" src="game.js"></script>
+</body>
+</html>
