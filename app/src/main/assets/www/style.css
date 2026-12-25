@@ -67,3 +67,11 @@ button.primary, button.on { background: #ff7a1a; border-color: #ff7a1a; font-wei
 #live p.warn { color: #ffc46b; }
 #live small { opacity: .65; font-size: 9px; }
 #live a { color: inherit; }
+#full { display: none; }
+#keysHelp { display: grid; grid-template-columns: repeat(4, auto); gap: 5px 14px; justify-content: center; text-align: left; font-size: 11px; margin-top: 8px; opacity: .85; }
+kbd { font: inherit; font-weight: 700; padding: 1px 6px; border-radius: 5px; background: rgba(255,255,255,.18); border: 1px solid rgba(255,255,255,.3); }
+.desktop #full { display: block; }
+.desktop button, .desktop select { cursor: pointer; }
+.desktop button:hover { filter: brightness(1.25); }
+@media (min-height: 700px) { .desktop .panel, .desktop #hud { zoom: 1.35; } .desktop #credits { font-size: 11px; } }
+@media (min-height: 1300px) { .desktop .panel, .desktop #hud { zoom: 1.9; } }

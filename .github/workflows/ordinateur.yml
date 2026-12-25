@@ -1,0 +1,39 @@
+name: Ordinateur
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+      - name: Tests
+        shell: bash
+        run: ./desktop/build.sh assets && cd desktop && go vet . && go test .
+      - name: Le programme livré démarre, ouvre sa fenêtre et s'arrête avec elle
+        shell: pwsh
+        run: |
+          $exe = (Get-ChildItem pc/*.exe | Select-Object -First 1).FullName
+          $game = Start-Process $exe -PassThru
+          Start-Sleep 25
+          $page = Invoke-WebRequest http://127.0.0.1:47813/ -UseBasicParsing
+          if ($page.Content -notmatch 'Parapente') { throw 'page absente' }
+          $tile = Invoke-WebRequest http://127.0.0.1:47813/dem/11/1059/729 -UseBasicParsing
+          if ($tile.RawContentLength -lt 1000) { throw 'relief absent' }
+          $links = Get-NetTCPConnection -LocalPort 47813 -State Established
+          $links | Format-Table
+          $window = Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object { $_.CommandLine -match '47813' }
+          if (-not $window) { throw 'aucune fenetre' }
+          Get-Process msedge | Where-Object MainWindowTitle | Format-Table Id, MainWindowTitle
+          if ($game.HasExited) { throw 'arret premature' }
+          Get-Process msedge | Stop-Process -Force
+          if (-not $game.WaitForExit(30000)) { throw 'le programme ne s''arrete pas' }
+          'OK'

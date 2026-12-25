@@ -28,7 +28,7 @@
     <label id="targetLabel">ATTERRO</label><b id="targetBox"><span id="targetArrow">↑</span> <span id="target">0</span></b>
   </div>
   <div id="message" class="box hidden"></div>
-  <div class="topbar"><button id="camera">VUE</button><button id="pause">❚❚</button></div>
+  <div class="topbar"><button id="camera">VUE</button><button id="pause">❚❚</button><button id="full">⛶</button></div>
   <button id="go" class="hidden">GONFLER</button>
   <div class="bar">
     <button id="accel">ACCÉL.</button>
@@ -55,12 +55,18 @@
       <option value="foot">À pied</option><option value="tow">Treuillé à 300 m</option>
     </select></label>
     <label id="tiltLabel"><input type="checkbox" id="optTilt" checked> Sellette en penchant le téléphone</label>
+    <label id="qualityLabel">Paysage <select id="optQuality"><option value="high">Détaillé</option><option value="normal">Rapide</option></select></label>
     <label><input type="checkbox" id="optSound" checked> Son</label>
   </div>
   <div id="live" class="hidden"><select id="optStation"></select><p id="liveInfo"></p>
     <small>Vent © contributeurs <a href="https://openwindmap.org">openwindmap.org</a> · prévision <a href="https://api.met.no">MET Norway</a></small></div>
   <button id="fly" class="primary">DÉCOLLER ▶</button>
-  <p class="help" id="help">Freins : la hauteur de ton doigt, à gauche ou à droite, c'est la hauteur de ta main. Sellette : penche le téléphone comme un volant, ou glisse le curseur du bas.</p>
+  <p class="help" id="help"><span id="touchHelp">Freins : la hauteur de ton doigt, à gauche ou à droite, c'est la hauteur de ta main. Sellette : penche le téléphone comme un volant, ou glisse le curseur du bas.</span></p>
+  <div id="keysHelp">
+    <span><kbd>Espace</kbd> gonfler, courir</span><span><kbd>←</kbd> <kbd>→</kbd> freins</span><span><kbd>↓</kbd> les deux freins</span><span><kbd>Maj</kbd> frein à fond</span>
+    <span><kbd>Q</kbd> <kbd>D</kbd> sellette</span><span><kbd>↑</kbd> accélérateur</span><span><kbd>E</kbd> oreilles</span><span><kbd>V</kbd> vue</span>
+    <span><kbd>P</kbd> pause</span><span><kbd>F</kbd> plein écran</span><span><kbd>R</kbd> maintenu : secours</span><span>Souris ou manette possibles</span>
+  </div>
 </div>
 
 <div id="picker" class="hidden">

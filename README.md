@@ -7,7 +7,19 @@ Simulateur de parapente pour Android, sur le relief et les photos aériennes de 
 *Capture du prototype dans un navigateur. Intentions visuelles :
 [vol](docs/maquette-vol.jpg) et [choix du site](docs/maquette-sites.jpg) (maquettes).*
 
-## État : prototype (0.6)
+## Sur ordinateur (Windows)
+
+[Télécharger Parapente.exe](https://github.com/tetoutou/Parapente/raw/main/pc/Parapente.exe), puis double-cliquer : rien à installer.
+Le jeu s'ouvre dans sa propre fenêtre (Edge ou Chrome) et s'arrête avec elle. Les cartes sont gardées
+dans `%LocalAppData%\Parapente` (2 Go au plus).
+
+Clavier : Espace gonfler et courir, ← → ↓ freins (Maj : à fond), Q D sellette, ↑ accélérateur, E oreilles,
+V vue, P pause, F plein écran, R maintenu secours. Manette : gâchettes pour les freins, stick gauche pour la
+sellette, A courir, B accélérateur, X oreilles, Y vue, Start pause, Select maintenu secours.
+
+Pour reconstruire (Go nécessaire, donne aussi la version Linux) : `./desktop/build.sh`
+
+## État : prototype (0.7)
 
 - Décollage de n'importe où dans le monde, choisi sur une carte ou par une recherche
 - Décollage à pied (gonflage, temporisation, course) ou treuillé
@@ -31,7 +43,7 @@ Les positions des décollages et atterrissages sont approximatives.
 
 ## Installer
 
-**[Télécharger parapente-0.6.apk](https://github.com/tetoutou/Parapente/raw/main/apk/parapente-0.6.apk)**
+**[Télécharger parapente-0.7.apk](https://github.com/tetoutou/Parapente/raw/main/apk/parapente-0.7.apk)**
 
 Autre possibilité, pour la toute dernière version :
 Onglet **Actions** du dépôt → dernier lancement « APK » → `parapente-apk`, à décompresser,

@@ -209,7 +209,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
         connection.setConnectTimeout(10000);
         connection.setReadTimeout(20000);
-        connection.setRequestProperty("User-Agent", "parapente-game/0.6");
+        connection.setRequestProperty("User-Agent", "parapente-game/0.7");
         return connection;
     }
 

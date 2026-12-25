@@ -11,8 +11,10 @@ const $ = id => document.getElementById(id);
 const show = (id, on) => $(id).classList.toggle('hidden', !on);
 
 // ---------- Scène ----------
+const DESKTOP = !window.Native && matchMedia('(pointer: fine)').matches;
+document.body.classList.toggle('desktop', DESKTOP);
 const renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
+renderer.setPixelRatio(Math.min(devicePixelRatio, DESKTOP ? 2 : 1.75));
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(65, 1, 0.3, 200000);
 scene.fog = new THREE.FogExp2(0xaec8e0, 0.000035);
@@ -107,8 +109,66 @@ for (const [id, side] of [['zoneL', 'left'], ['zoneR', 'right']]) {
   zone.addEventListener('pointerup', release);
   zone.addEventListener('pointercancel', release);
 }
-addEventListener('keydown', e => keys.add(e.key));
-addEventListener('keyup', e => keys.delete(e.key));
+
+// ---------- Clavier et manette de jeu ----------
+// Les touches tirent les freins progressivement, comme un bras. Maj permet d'aller à fond.
+const hand = { left: 0, right: 0, accel: 0 };
+let pad = null, padButtons = [], reserveHold = 0;
+const SHORTCUTS = {
+  e: () => $('ears').click(), v: () => $('camera').click(), f: fullscreen,
+};
+function fullscreen() {
+  if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.().catch(() => {});
+}
+const togglePause = () => {
+  if (state === 'flying') screen('paused'); else if (state === 'paused') screen('flying');
+};
+addEventListener('keydown', e => {
+  if (e.ctrlKey || e.altKey || e.metaKey) return;
+  const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  if ((key === 'p' || key === 'Escape') && !e.repeat) {
+    if (state === 'flying' || state === 'paused') togglePause();
+    else if (key === 'Escape') window.onBack();
+    return;
+  }
+  if (state !== 'flying') return;
+  if (key === ' ' || key.startsWith('Arrow')) e.preventDefault();
+  keys.add(key);
+  if (!e.repeat) SHORTCUTS[key]?.();
+});
+addEventListener('keyup', e => keys.delete(e.key.length === 1 ? e.key.toLowerCase() : e.key));
+addEventListener('blur', () => keys.clear());
+
+function updateHands(dt) {
+  const pull = (side, wanted, down, up) => {
+    const step = (wanted > hand[side] ? down : up) * dt;
+    hand[side] += Math.max(-step, Math.min(step, wanted - hand[side]));
+  };
+  const deep = keys.has('Shift') ? 1 : 0.7;
+  pull('left', keys.has('ArrowLeft') || keys.has('ArrowDown') ? deep : 0, 1.6, 2.5);
+  pull('right', keys.has('ArrowRight') || keys.has('ArrowDown') ? deep : 0, 1.6, 2.5);
+  pull('accel', keys.has('ArrowUp') ? 1 : 0, 1.5, 2);
+  reserveHold = keys.has('r') || pad?.buttons[8]?.pressed ? reserveHold + dt : 0;
+  if (reserveHold > 0.8) { reserveHold = -Infinity; $('reserve').click(); }
+}
+
+/** Gâchettes : freins. Stick gauche : sellette. A : courir, B : accélérateur, X : oreilles, Y : vue. */
+function readPad() {
+  pad = [...(navigator.getGamepads?.() ?? [])].find(g => g?.connected && g.mapping === 'standard') ?? null;
+  const now = pad ? pad.buttons.map(b => b.pressed) : [];
+  const hit = i => now[i] && !padButtons[i];
+  if (hit(9)) togglePause();
+  if (state === 'flying') { if (hit(2)) SHORTCUTS.e(); if (hit(3)) SHORTCUTS.v(); }
+  else if (hit(0)) {
+    if (state === 'menu' || state === 'result') start();
+    else if (state === 'paused') togglePause();
+  }
+  padButtons = now;
+}
+const padShift = () => {
+  const x = pad?.axes[0] ?? 0;
+  return Math.abs(x) < 0.12 ? 0 : Math.sign(x) * (Math.abs(x) - 0.12) / 0.88;
+};
 
 // Sellette : curseur, ou inclinaison du téléphone comme un volant.
 {
@@ -129,17 +189,18 @@ function weightShift() {
   if (keys.has('q') || keys.has('a')) return -1;
   if (keys.has('d')) return 1;
   if (input.shift !== null) return input.shift;
+  if (padShift()) return padShift();
   if (!window.Native || !$('optTilt').checked) return 0;
   const angle = window.Native.tilt();             // radians, positif vers la droite
   const beyond = Math.max(0, Math.abs(angle) - 0.05);
   return Math.sign(angle) * Math.min(1, beyond / 0.4);
 }
 const controls = () => ({
-  left: keys.has('ArrowLeft') || keys.has('ArrowDown') ? 1 : input.left,
-  right: keys.has('ArrowRight') || keys.has('ArrowDown') ? 1 : input.right,
-  accel: keys.has('ArrowUp') ? 1 : input.accel,
+  left: Math.max(input.left, hand.left, pad?.buttons[6]?.value ?? 0),
+  right: Math.max(input.right, hand.right, pad?.buttons[7]?.value ?? 0),
+  accel: Math.max(input.accel, hand.accel, pad?.buttons[1]?.value ?? 0),
   ears: input.ears,
-  go: input.go || keys.has(' '),
+  go: input.go || keys.has(' ') || !!pad?.buttons[0]?.pressed,
   shift: weightShift(),
 });
 
@@ -369,10 +430,22 @@ $('pickOk').onclick = () => {
 
 function screen(name) {
   state = name;
+  document.activeElement?.blur();     // sinon la barre d'espace rejouerait le dernier bouton
   for (const id of ['menu', 'picker', 'loading', 'paused', 'result']) show(id, id === name);
   show('hud', name === 'flying' || name === 'paused');
   if (name !== 'flying') { input.left = input.right = 0; input.shift = null; input.go = false; audio?.ctx.suspend(); }
   else audio?.ctx.resume();
+}
+
+// Sur ordinateur : relief et photos fins plus loin.
+const detail = () => (DESKTOP && $('optQuality').value === 'high' ? 1.9 : 1.3);
+show('qualityLabel', DESKTOP); show('keysHelp', DESKTOP);
+$('full').onclick = fullscreen;
+if (DESKTOP) {
+  $('touchHelp').textContent = '';
+  new EventSource('alive');             // le programme s'arrête quand cette connexion se ferme
+  try { $('optQuality').value = localStorage.getItem('quality') ?? 'high'; } catch { /* stockage refusé */ }
+  $('optQuality').onchange = () => { try { localStorage.setItem('quality', $('optQuality').value); } catch { /* stockage refusé */ } };
 }
 
 async function start() {
@@ -441,7 +514,7 @@ async function start() {
   $('accel').classList.remove('on');
   $('ears').classList.remove('on');
   show('targetLabel', !!target); show('targetBox', !!target);
-  terrain.update(x, z);
+  terrain.update(x, z, detail());
 }
 
 function begin() {
@@ -489,12 +562,12 @@ const arrow = (el, x, z) => {
 const LAUNCH_HELP = () => launch.failed ? 'La voile t\'a dépassé : un peu de frein quand elle arrive au-dessus'
   : launch.up ? (launch.run < 1 ? 'Voile au-dessus : COURS !' : launch.run > 5.5 && launch.stuck > 4 ? 'Pas assez de vitesse : cherche la pente, face au vent' : 'Cours, cours, cours !')
     : launch.wing > 0.05 ? 'La voile monte : continue'
-      : 'Oriente-toi avec la sellette, puis maintiens GONFLER';
+      : 'Oriente-toi avec la sellette, puis maintiens ' + (DESKTOP ? 'ESPACE' : 'GONFLER');
 
 let messageText = '', soaring = 0;
 function hud(air, agl) {
   show('go', !!launch);
-  if (launch) $('go').textContent = launch.up ? 'COURIR' : 'GONFLER';
+  if (launch) $('go').textContent = (launch.up ? 'COURIR' : 'GONFLER') + (DESKTOP ? ' (espace)' : '');
   $('alt').textContent = Math.round(pilot.y);
   $('agl').textContent = Math.round(agl);
   $('vario').textContent = (pilot.vy > 0 ? '+' : '') + pilot.vy.toFixed(1);
@@ -579,10 +652,11 @@ let last = performance.now(), terrainTimer = 0;
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
+  readPad();
 
   if (terrain && pilot && state !== 'menu') {
     terrainTimer -= dt;
-    if (terrainTimer <= 0) { terrainTimer = 0.25; terrain.update(pilot.x, pilot.z); }
+    if (terrainTimer <= 0) { terrainTimer = 0.25; terrain.update(pilot.x, pilot.z, detail()); }
   }
   if (state === 'loading' && pilot && terrain) {
     const done = terrain.ready && terrain.busy < 12;
@@ -591,6 +665,7 @@ function frame(now) {
     if (done) begin();
   }
   if (state === 'flying') {
+    updateHands(dt);
     followLiveWind(dt);
     const air = airAt(pilot.x, pilot.y, pilot.z, pilot.t, weather, height, pilot.heading);
     const c = controls();
