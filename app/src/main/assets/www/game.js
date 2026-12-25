@@ -1,8 +1,10 @@
 import * as THREE from './three.module.js';
-import { createPilot, step, airAt, windVector, headingVector, thermalInCell, judgeLanding } from './flight.js';
+import { createPilot, step, airAt, windVector, headingVector, thermalInCell, judgeLanding, createLaunch, stepLaunch } from './flight.js';
 import { Terrain } from './terrain.js';
 import { createGlider } from './glider.js';
 import { SITES } from './sites.js';
+import { photosFor } from './imagery.js';
+import { PickMap } from './map.js';
 
 const $ = id => document.getElementById(id);
 const show = (id, on) => $(id).classList.toggle('hidden', !on);
@@ -88,7 +90,7 @@ function updateClouds() {
 }
 
 // ---------- Commandes ----------
-const input = { left: 0, right: 0, accel: 0, ears: false };
+const input = { left: 0, right: 0, accel: 0, ears: false, go: false, shift: null };
 const keys = new Set();
 // Manettes de frein : la hauteur du doigt donne la position de la main.
 const BRAKE_TOP = 0.37, BRAKE_BOTTOM = 0.87;       // fractions de la hauteur d'écran
@@ -106,11 +108,38 @@ for (const [id, side] of [['zoneL', 'left'], ['zoneR', 'right']]) {
 }
 addEventListener('keydown', e => keys.add(e.key));
 addEventListener('keyup', e => keys.delete(e.key));
+
+// Sellette : curseur, ou inclinaison du téléphone comme un volant.
+{
+  const zone = $('shift');
+  const set = e => {
+    const r = zone.getBoundingClientRect();
+    input.shift = Math.min(1, Math.max(-1, (e.clientX - r.left - r.width / 2) / (r.width / 2 - 18)));
+  };
+  zone.addEventListener('pointerdown', e => { zone.setPointerCapture(e.pointerId); set(e); });
+  zone.addEventListener('pointermove', e => { if (input.shift !== null) set(e); });
+  for (const type of ['pointerup', 'pointercancel']) zone.addEventListener(type, () => { input.shift = null; });
+  const go = $('go');
+  go.addEventListener('pointerdown', e => { go.setPointerCapture(e.pointerId); input.go = true; });
+  for (const type of ['pointerup', 'pointercancel']) go.addEventListener(type, () => { input.go = false; });
+}
+show('tiltLabel', !!window.Native);
+function weightShift() {
+  if (keys.has('q') || keys.has('a')) return -1;
+  if (keys.has('d')) return 1;
+  if (input.shift !== null) return input.shift;
+  if (!window.Native || !$('optTilt').checked) return 0;
+  const angle = window.Native.tilt();             // radians, positif vers la droite
+  const beyond = Math.max(0, Math.abs(angle) - 0.05);
+  return Math.sign(angle) * Math.min(1, beyond / 0.4);
+}
 const controls = () => ({
   left: keys.has('ArrowLeft') || keys.has('ArrowDown') ? 1 : input.left,
   right: keys.has('ArrowRight') || keys.has('ArrowDown') ? 1 : input.right,
   accel: keys.has('ArrowUp') ? 1 : input.accel,
   ears: input.ears,
+  go: input.go || keys.has(' '),
+  shift: weightShift(),
 });
 
 // ---------- Son ----------
@@ -142,7 +171,8 @@ function updateAudio(dt) {
   audio.wind.gain.setTargetAtTime(0.02 + pilot.speed * 0.006, t, 0.1);
   audio.filter.frequency.setTargetAtTime(250 + pilot.speed * 45, t, 0.1);
   let gain = 0;
-  if (Math.min(pilot.left, pilot.right) > 0.7 && !pilot.stalled && pilot.y - height(pilot.x, pilot.z) > 15) {
+  if (launch) gain = 0;
+  else if (Math.min(pilot.left, pilot.right) > 0.7 && !pilot.stalled && pilot.y - height(pilot.x, pilot.z) > 15) {
     audio.phase = (audio.phase + dt * 9) % 1;   // alarme de basse vitesse
     gain = audio.phase < 0.5 ? 0.04 : 0;
     audio.osc.frequency.setTargetAtTime(330, t, 0.02);
@@ -159,27 +189,105 @@ function updateAudio(dt) {
 
 // ---------- Partie ----------
 let site = SITES[0], terrain = null, pilot = null, weather = null, target = null;
+let launch = null, sinceLift = 0, stride = 0;
 let state = 'menu', cameraMode = 0, stats = null, session = 0;
 const camDir = new THREE.Vector3();
 const height = (x, z) => terrain.heightAt(x, z);
 
+function choose(s) {
+  site = s;
+  [...$('sites').children].forEach(c => c.classList.toggle('on', c.dataset.id === s.id));
+}
 SITES.forEach(s => {
   const b = document.createElement('button');
   b.innerHTML = `<b>${s.name}</b><small>${s.region}</small>`;
-  b.className = s === site ? 'on' : '';
   b.dataset.id = s.id;
-  b.onclick = () => {
-    site = s;
-    [...$('sites').children].forEach(c => c.classList.toggle('on', c === b));
-  };
+  b.onclick = () => { choose(s); $('optStart').value = 'foot'; };
   $('sites').append(b);
 });
 
+// ---------- Site libre ----------
+const compass = d => ['le nord', 'le nord-est', 'l\'est', 'le sud-est', 'le sud', 'le sud-ouest', 'l\'ouest', 'le nord-ouest'][Math.round(d / 45) % 8];
+let custom = null, picked = null;
+try { custom = JSON.parse(localStorage.getItem('site')); } catch { /* premier lancement */ }
+const pickButton = document.createElement('button');
+pickButton.dataset.id = 'custom';
+$('sites').append(pickButton);
+function labelCustom() {
+  pickButton.innerHTML = '<b>📍 N\'importe où…</b><small></small>';
+  pickButton.lastChild.textContent = custom ? `Dernier : ${custom.name}` : 'Choisir sur la carte';
+}
+labelCustom();
+choose(site);
+
+let map = null, placeName = '';
+async function inspect(lat, lon) {
+  const mine = picked = { lat, lon };
+  show('pickOk', false);
+  $('pickText').textContent = 'Lecture du relief…';
+  const probe = new Terrain(new THREE.Group(), lat, lon);
+  await probe.prime(0, 0, 150);
+  if (picked !== mine) return;
+  if (!probe.dems.size) { $('pickText').textContent = 'Relief indisponible : vérifie la connexion, puis touche de nouveau la carte.'; return; }
+  const { slope, downhill } = probe.slopeAt(0, 0), degrees = Math.round(Math.atan(slope) * 180 / Math.PI);
+  mine.flat = slope < 0.12;
+  mine.name = placeName || `${lat.toFixed(4)}, ${lon.toFixed(4)}`;
+  map.arrow(mine.flat ? null : downhill);
+  $('pickText').textContent = `${Math.round(probe.heightAt(0, 0))} m · ` + (mine.flat
+    ? `pente ${degrees}° : trop plat pour courir, départ treuillé`
+    : `pente ${degrees}° vers ${compass(downhill)}` + (slope > 1 ? ' : très raide' : ' : décollage à pied possible'));
+  show('pickOk', true);
+}
+pickButton.onclick = () => {
+  screen('picker');
+  map ??= new PickMap($('map'), (lat, lon) => { placeName = ''; inspect(lat, lon); });
+  if (custom && !map.pin) {
+    map.go(custom.takeoff[0], custom.takeoff[1], 13);
+    map.setPin(...custom.takeoff);
+    placeName = custom.name;
+    inspect(...custom.takeoff);
+  }
+  map.draw();
+};
+$('pickBack').onclick = () => screen('menu');
+$('zoomIn').onclick = () => map.zoomAt(innerWidth / 2, innerHeight / 2, 1);
+$('zoomOut').onclick = () => map.zoomAt(innerWidth / 2, innerHeight / 2, -1);
+$('layer').onclick = () => {
+  const photo = map.layer !== 'photo';
+  map.setLayer(photo ? 'photo' : 'carte');
+  $('layer').textContent = photo ? 'CARTE' : 'PHOTO';
+};
+$('search').onsubmit = async e => {
+  e.preventDefault();
+  const q = $('query').value.trim();
+  if (!q) return;
+  $('query').blur();
+  $('pickText').textContent = 'Recherche…';
+  show('pickOk', false);
+  try {
+    const found = (await (await fetch(`search?q=${encodeURIComponent(q)}`)).json())[0];
+    if (!found) { $('pickText').textContent = `« ${q} » introuvable.`; return; }
+    const lat = +found.lat, lon = +found.lon;
+    placeName = found.name || q;
+    map.go(lat, lon, 14);
+    map.setPin(lat, lon);
+    inspect(lat, lon);
+  } catch { $('pickText').textContent = 'Recherche impossible : vérifie la connexion.'; }
+};
+$('pickOk').onclick = () => {
+  custom = { id: 'custom', name: picked.name, takeoff: [picked.lat, picked.lon], landing: null, windFrom: null };
+  try { localStorage.setItem('site', JSON.stringify(custom)); } catch { /* stockage refusé */ }
+  $('optStart').value = picked.flat ? 'tow' : 'foot';
+  labelCustom();
+  choose(custom);
+  screen('menu');
+};
+
 function screen(name) {
   state = name;
-  for (const id of ['menu', 'loading', 'paused', 'result']) show(id, id === name);
+  for (const id of ['menu', 'picker', 'loading', 'paused', 'result']) show(id, id === name);
   show('hud', name === 'flying' || name === 'paused');
-  if (name !== 'flying') { input.left = input.right = 0; audio?.ctx.suspend(); }
+  if (name !== 'flying') { input.left = input.right = 0; input.shift = null; input.go = false; audio?.ctx.suspend(); }
   else audio?.ctx.resume();
 }
 
@@ -189,7 +297,12 @@ async function start() {
   startAudio();
   $('loadingText').textContent = 'Connexion internet nécessaire.';
   terrain?.dispose();
-  terrain = new Terrain(scene, ...site.takeoff);
+  terrain = null;
+  pilot = null;
+  const photos = await photosFor(...site.takeoff);
+  if (mine !== session) return;
+  $('photoCredit').textContent = `Photos : ${photos.credit}`;
+  terrain = new Terrain(scene, ...site.takeoff, photos);
   glider.visible = false;
   cloudKey = ''; clouds.clear();
   const took = terrain;
@@ -200,22 +313,26 @@ async function start() {
     return;
   }
 
-  // Direction de la pente au décollage.
-  const gx = height(150, 0) - height(-150, 0), gz = height(0, 150) - height(0, -150);
-  const downhill = (Math.atan2(-gx, gz) * 180 / Math.PI + 360) % 360;
-  const windFrom = site.windFrom ?? downhill;
-  const heading = windFrom * Math.PI / 180;
+  // Face à la pente s'il y en a une, sinon face au vent.
+  const { slope, downhill } = height(0, 0) ? terrain.slopeAt(0, 0) : { slope: 0, downhill: 270 };
+  const windFrom = $('optDir').value ? +$('optDir').value : site.windFrom ?? downhill;
+  const heading = (slope > 0.1 ? downhill : windFrom) * Math.PI / 180;
   const dir = headingVector(heading);
-  const x = dir.x * 60, z = dir.z * 60;
+  const x = 0, z = 0;
   await terrain.prime(x, z, 1500);
   if (mine !== session) return;
+  terrain.clearings = [0, 40, 80].map(d => ({ x: dir.x * d, z: dir.z * d, r: 32 }));
 
   const ground = height(x, z);
   weather = {
     windFrom, windSpeed: +$('optWind').value, thermal: +$('optThermal').value,
-    ceiling: Math.max(height(0, 0) + 900, 1200), seed: (Math.random() * 1000) | 0,
+    ceiling: Math.max(ground + 900, 1200), seed: (Math.random() * 1000) | 0,
   };
-  pilot = createPilot(x, Math.max(height(0, 0) + 25, ground + 50), z, heading);
+  const onFoot = $('optStart').value === 'foot';
+  launch = onFoot ? createLaunch() : null;
+  sinceLift = 99;
+  pilot = createPilot(x, ground + (onFoot ? 1 : 300), z, heading);
+  if (onFoot) { pilot.speed = 0; pilot.vy = 0; }
   target = site.landing ? terrain.local(...site.landing) : null;
   stats = { time: 0, maxAlt: pilot.y, distance: 0, x: pilot.x, z: pilot.z };
   camDir.set(dir.x, 0, dir.z);
@@ -270,8 +387,15 @@ const arrow = (el, x, z) => {
   el.style.transform = `rotate(${bearing - pilot.heading}rad)`;
 };
 
+const LAUNCH_HELP = () => launch.failed ? 'La voile t\'a dépassé : un peu de frein quand elle arrive au-dessus'
+  : launch.up ? (launch.run < 1 ? 'Voile au-dessus : COURS !' : launch.run > 5.5 && launch.stuck > 4 ? 'Pas assez de vitesse : cherche la pente, face au vent' : 'Cours, cours, cours !')
+    : launch.wing > 0.05 ? 'La voile monte : continue'
+      : 'Oriente-toi avec la sellette, puis maintiens GONFLER';
+
 let messageText = '';
 function hud(air, agl) {
+  show('go', !!launch);
+  if (launch) $('go').textContent = launch.up ? 'COURIR' : 'GONFLER';
   $('alt').textContent = Math.round(pilot.y);
   $('agl').textContent = Math.round(agl);
   $('vario').textContent = (pilot.vy > 0 ? '+' : '') + pilot.vy.toFixed(1);
@@ -294,8 +418,10 @@ function hud(air, agl) {
     $(id).querySelector('em').textContent = `${Math.round(v * 100)} %`;
     $(id).classList.toggle('danger', v > 0.82);
   }
+  $('shift').style.setProperty('--s', c.shift);
   const low = Math.min(c.left, c.right);
-  const text = pilot.reserve ? 'Parachute de secours ouvert'
+  const text = launch ? LAUNCH_HELP()
+    : pilot.reserve ? 'Parachute de secours ouvert'
     : pilot.stalled ? 'DÉCROCHAGE : remonte les mains !'
     : pilot.spin ? `VRILLE : relève la main ${pilot.spin < 0 ? 'gauche' : 'droite'} !`
     : pilot.front ? 'FERMETURE FRONTALE'
@@ -303,6 +429,7 @@ function hud(air, agl) {
     : pilot.collapse ? `FERMETURE à ${pilot.collapse < 0 ? 'gauche' : 'droite'} : freine de ce côté !`
     : pilot.spiral > 0.55 ? 'SPIRALE ENGAGÉE : relâche doucement'
     : low > 0.7 && agl > 5 ? 'Vitesse très basse : risque de décrochage'
+    : sinceLift < 4 ? 'Tu voles ! Bras hauts pour prendre de la vitesse'
     : agl < 25 ? 'Prépare l\'arrondi'
     : air.turbulence > 0.5 ? 'Turbulences : tu es sous le vent'
     : '';
@@ -326,6 +453,17 @@ function updateCamera(dt) {
   const p = new THREE.Vector3(pilot.x, pilot.y, pilot.z);
   // La vue extérieure penche un peu avec la voile.
   camera.up.set(0, 1, 0).applyAxisAngle(camDir, pilot.bank * 0.18);
+  if (launch || grounded > 0) {       // au sol : plus près du pilote, la voile au premier plan
+    const k = launch ? 1 : grounded;
+    const flying = new THREE.Vector3(p.x, p.y + 10.8, p.z).addScaledVector(camDir, -12);
+    const near = new THREE.Vector3(p.x, p.y + 6.5, p.z).addScaledVector(camDir, -13.5);
+    near.addScaledVector(new THREE.Vector3(-camDir.z, 0, camDir.x), 4.5);
+    near.y = Math.max(near.y, height(near.x, near.z) + 4);
+    camera.position.lerpVectors(flying, near, k);
+    const ahead = 30 - 26 * k;
+    camera.lookAt(p.x + camDir.x * ahead, p.y - 4 + 5 * k, p.z + camDir.z * ahead);
+    return;
+  }
   const back = cameraMode === 2 ? 45 : 12;
   const want = new THREE.Vector3(p.x, p.y + 6 + back * 0.4, p.z).addScaledVector(camDir, -back);
   want.y = Math.max(want.y, height(want.x, want.z) + 3);
@@ -334,6 +472,7 @@ function updateCamera(dt) {
 }
 
 const PIVOT = 4.5;
+let grounded = 0;      // 1 au sol, puis revient à 0 pour fondre la caméra après l'envol
 let last = performance.now(), terrainTimer = 0;
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
@@ -353,23 +492,47 @@ function frame(now) {
     const air = airAt(pilot.x, pilot.y, pilot.z, pilot.t, weather, height, pilot.heading);
     const c = controls();
     const px = pilot.x, pz = pilot.z;
-    step(pilot, c, air, dt);
-    stats.time += dt;
+    let incline = 0;
+    if (launch) {
+      const d = headingVector(pilot.heading);
+      incline = (height(px - d.x * 6, pz - d.z * 6) - height(px + d.x * 6, pz + d.z * 6)) / 12;
+      if (stepLaunch(pilot, launch, c, air, incline, dt)) { launch = null; sinceLift = 0; }
+      else {
+        launch.stuck = launch.up && launch.run > 5.5 ? (launch.stuck ?? 0) + dt : 0;
+        pilot.y = height(pilot.x, pilot.z) + 1;
+      }
+    } else {
+      step(pilot, c, air, dt);
+      sinceLift += dt;
+      stats.time += dt;
+      stats.distance += Math.hypot(pilot.x - px, pilot.z - pz);
+    }
+    grounded = launch ? 1 : Math.max(0, grounded - dt / 2.5);
     stats.maxAlt = Math.max(stats.maxAlt, pilot.y);
-    stats.distance += Math.hypot(pilot.x - px, pilot.z - pz);
     const agl = pilot.y - height(pilot.x, pilot.z) - 1;
+    const pace = launch ? launch.run : 0;
+    stride += pace * 1.9 * dt;
     glider.userData.pose({
       ...c, collapse: pilot.collapse, reserve: pilot.reserve, ears: pilot.ears, front: pilot.front,
       stall: pilot.stalled, spin: pilot.spin, pitch: pilot.pitch,
+      legs: !!launch || agl < 18, stride, effort: Math.min(1, pace / 5),
+      lay: launch ? 1 - launch.wing : 0, slope: incline,
     });
     hud(air, Math.max(0, agl));
     updateAudio(dt);
     updateClouds();
-    if (agl <= 0) finish();
+    if (!launch && agl <= 0) {
+      const speed = Math.hypot(pilot.vx, pilot.vz);
+      if (sinceLift < 6 && pilot.vy > -4 && !pilot.reserve) {   // simple rebond : on continue à courir
+        launch = { ...createLaunch(), wing: 1, up: true, run: Math.min(speed, 8) };
+        pilot.pitch = 0; pilot.pitchRate = 0;
+        pilot.y = height(pilot.x, pilot.z) + 1;
+      } else finish();
+    }
   }
   if (pilot && state !== 'loading' && state !== 'menu') {
     // L'ensemble bascule autour d'un point situé sous la voile : le pilote balance.
-    glider.rotation.set(pilot.pitch * 0.6, -pilot.heading, -pilot.bank, 'YXZ');
+    glider.rotation.set(launch ? 0 : pilot.pitch * 0.6, -pilot.heading, -pilot.bank, 'YXZ');
     const swing = new THREE.Vector3(0, PIVOT, 0).applyQuaternion(glider.quaternion);
     glider.position.set(pilot.x, pilot.y + PIVOT, pilot.z).sub(swing);
     updateCamera(dt);
@@ -403,13 +566,14 @@ $('ears').onclick = () => {
   input.ears = !input.ears;
   $('ears').classList.toggle('on', input.ears);
 };
-$('reserve').onclick = () => { if (state === 'flying') pilot.reserve = true; };
+$('reserve').onclick = () => { if (state === 'flying' && !launch) pilot.reserve = true; };
 document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'flying') screen('paused'); });
 // Bouton retour d'Android : renvoie false quand l'application peut se fermer.
 window.onBack = () => {
   if (state === 'menu') return false;
+  if (state === 'picker') { screen('menu'); return true; }
   if (state === 'flying') screen('paused'); else menu();
   return true;
 };
-window.game = { get state() { return state; }, get pilot() { return pilot; }, get terrain() { return terrain; }, get weather() { return weather; } };
+window.game = { get launch() { return launch; }, get state() { return state; }, get pilot() { return pilot; }, get terrain() { return terrain; }, get weather() { return weather; } };
 requestAnimationFrame(frame);

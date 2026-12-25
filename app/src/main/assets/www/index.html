@@ -28,36 +28,52 @@
     <label id="targetLabel">ATTERRO</label><b id="targetBox"><span id="targetArrow">↑</span> <span id="target">0</span></b>
   </div>
   <div id="message" class="box hidden"></div>
+  <div class="topbar"><button id="camera">VUE</button><button id="pause">❚❚</button></div>
+  <button id="go" class="hidden">GONFLER</button>
   <div class="bar">
-    <button id="accel">ACCÉLÉRATEUR</button>
+    <button id="accel">ACCÉL.</button>
     <button id="ears">OREILLES</button>
-    <button id="camera">VUE</button>
+    <div id="shift"><span>SELLETTE</span><i></i></div>
     <button id="reserve">SECOURS</button>
-    <button id="pause">❚❚</button>
   </div>
 </div>
 
 <div id="menu" class="panel">
-  <h1>Parapente</h1>
+  <h2>Parapente</h2>
   <div id="sites"></div>
   <div class="options">
-    <label>Vent <select id="optWind">
+    <label>Force du vent <select id="optWind">
       <option value="1.5">Calme</option><option value="3.5" selected>Modéré</option><option value="6.5">Fort</option>
     </select></label>
     <label>Thermiques <select id="optThermal">
       <option value="0">Aucun</option><option value="2">Doux</option><option value="3.2" selected>Moyens</option><option value="5">Forts</option>
     </select></label>
+    <label>Direction <select id="optDir">
+      <option value="">face à la pente</option><option value="0">nord</option><option value="45">nord-est</option><option value="90">est</option><option value="135">sud-est</option><option value="180">sud</option><option value="225">sud-ouest</option><option value="270">ouest</option><option value="315">nord-ouest</option>
+    </select></label>
+    <label>Départ <select id="optStart">
+      <option value="foot">À pied</option><option value="tow">Treuillé à 300 m</option>
+    </select></label>
+    <label id="tiltLabel"><input type="checkbox" id="optTilt" checked> Sellette en penchant le téléphone</label>
     <label><input type="checkbox" id="optSound" checked> Son</label>
   </div>
   <button id="fly" class="primary">DÉCOLLER ▶</button>
-  <p class="help">La hauteur de ton doigt, à gauche ou à droite, c'est la hauteur de ta main : en haut bras levé, en bas frein à fond (la voile décroche).</p>
+  <p class="help">Freins : la hauteur de ton doigt, à gauche ou à droite, c'est la hauteur de ta main. Sellette : penche le téléphone comme un volant, ou glisse le curseur du bas.</p>
+</div>
+
+<div id="picker" class="hidden">
+  <div id="map"></div>
+  <form id="search"><button type="button" id="pickBack">◀</button><input id="query" type="search" placeholder="Chercher un lieu, un sommet…" autocomplete="off"><button>OK</button></form>
+  <div class="mapTools"><button id="zoomIn">+</button><button id="zoomOut">−</button><button id="layer">PHOTO</button></div>
+  <div id="pickInfo" class="box"><span id="pickText">Touche la carte à l'endroit où tu veux décoller.</span><button id="pickOk" class="primary hidden">CHOISIR CE SITE</button></div>
+  <div class="mapCredits">© IGN · © swisstopo · basemap.at · PNOA © IGN España · USGS · © EOX · © contributeurs OpenStreetMap</div>
 </div>
 
 <div id="loading" class="panel hidden"><h2>Chargement du relief…</h2><p id="loadingText">Connexion internet nécessaire.</p><button id="cancel">Retour</button></div>
 <div id="paused" class="panel hidden"><h2>Pause</h2><button id="resume" class="primary">Reprendre</button><button class="toMenu">Menu</button></div>
 <div id="result" class="panel hidden"><h2 id="resultTitle"></h2><p id="resultText"></p><p id="resultStats"></p><button id="again" class="primary">Recommencer</button><button class="toMenu">Menu</button></div>
 
-<div id="credits">Photos © IGN · Relief : Terrain Tiles (Mapzen, données SRTM, EU-DEM et autres)</div>
+<div id="credits"><span id="photoCredit">Photos © IGN</span> · Relief : Terrain Tiles (Mapzen, données SRTM, EU-DEM et autres)</div>
 <script type="module" src="game.js"></script>
 </body>
 </html>

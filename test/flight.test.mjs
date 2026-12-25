@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createPilot, step, airAt, windVector, thermalInCell, thermalLift, judgeLanding } from '../app/src/main/assets/www/flight.js';
+import { createPilot, step, airAt, windVector, thermalInCell, thermalLift, judgeLanding, createLaunch, stepLaunch } from '../app/src/main/assets/www/flight.js';
 
 const calm = { wx: 0, wz: 0, lift: 0, turbulence: 0 };
 const fly = (p, input, seconds, air = calm) => {
@@ -131,4 +131,49 @@ test('roulis : freiner en rythme amplifie le balancement', () => {
 test('une ascendance sous l\'aile droite fait basculer vers la gauche', () => {
   const p = fly(createPilot(0, 1000, 0, 0), {}, 2, { ...calm, roll: 2 });
   assert.ok(p.bank < -0.1);
+});
+
+const run = (input, air, slope, seconds) => {
+  const p = createPilot(0, 1000, 0, 0), l = createLaunch();
+  for (let i = 0; i < seconds * 60; i++) {
+    if (stepLaunch(p, l, typeof input === 'function' ? input(l) : input, air, slope, 1 / 60)) return { p, l, flew: true, t: i / 60 };
+  }
+  return { p, l, flew: false };
+};
+const headwind = v => ({ ...calm, wz: v });      // cap au nord, vent du nord
+
+test('décollage : gonfler et courir dans la pente suffit', () => {
+  const r = run({ go: true }, headwind(1.9), 0.35, 12);
+  assert.ok(r.flew && r.t > 2 && r.t < 8, `t=${r.t}`);
+});
+
+test('décollage impossible à plat sans vent, ou vent dans le dos', () => {
+  assert.ok(!run({ go: true }, calm, 0, 30).flew);
+  assert.ok(!run({ go: true }, headwind(-3), 0.2, 30).flew);
+});
+
+test('sans courir, la voile reste au sol ; lâcher en route la fait retomber', () => {
+  assert.equal(run({}, headwind(3), 0.3, 5).l.wing, 0);
+  const r = run(l => ({ go: l.wing < 0.5 && !l.seen && !(l.seen = l.wing > 0.45) }), calm, 0.3, 8);
+  assert.equal(r.l.wing, 0);
+});
+
+test('vent fort : la voile dépasse le pilote s\'il ne temporise pas', () => {
+  let failed = false;
+  run(l => { failed ||= l.failed > 0; return { go: true }; }, headwind(4.5), 0, 4);
+  assert.ok(failed);
+  failed = false;
+  run(l => { failed ||= l.failed > 0; return { go: true, left: 0.25, right: 0.25 }; }, headwind(4.5), 0, 4);
+  assert.ok(!failed);
+});
+
+test('à inclinaison égale, la sellette fait perdre moins que le frein', () => {
+  const settle = input => {
+    const p = fly(createPilot(0, 1000, 0, 0), input, 25);
+    return p;
+  };
+  const seat = settle({ shift: 1 }), brake = settle({ right: 0.4 / 0.7 * 0.78 });
+  assert.ok(Math.abs(seat.bank - 0.4) < 0.02);
+  assert.ok(seat.heading !== 0 && -seat.vy < 1.35, `vy=${seat.vy}`);
+  assert.ok(-seat.vy < -brake.vy - 0.2, `sellette ${seat.vy}, frein ${brake.vy}`);
 });

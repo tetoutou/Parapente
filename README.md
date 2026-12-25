@@ -7,9 +7,12 @@ Simulateur de parapente pour Android, sur le relief et les photos aériennes de 
 *Capture du prototype dans un navigateur. Intentions visuelles :
 [vol](docs/maquette-vol.jpg) et [choix du site](docs/maquette-sites.jpg) (maquettes).*
 
-## État : prototype (0.4)
+## État : prototype (0.5)
 
-- 5 sites : Col de la Forclaz, Saint-Hilaire-du-Touvet, Puy de Dôme, Dune du Pilat, Millau
+- Décollage de n'importe où dans le monde, choisi sur une carte ou par une recherche
+- Décollage à pied (gonflage, temporisation, course) ou treuillé
+- Sellette, en penchant le téléphone ou au curseur
+- 5 sites prêts : Col de la Forclaz, Saint-Hilaire-du-Touvet, Puy de Dôme, Dune du Pilat, Millau
 - Freins gauche et droit, accélérateur, oreilles, arrondi, parachute de secours
 - Décrochage, vrille, spirale engagée, abattée, fermetures latérales et frontales
 - Tangage et roulis pendulaires (wing-overs), horizon qui bascule en vue pilote
@@ -18,7 +21,7 @@ Simulateur de parapente pour Android, sur le relief et les photos aériennes de 
 - Atterrissage noté, variomètre sonore, trois vues
 - Cartes téléchargées en vol puis gardées sur le téléphone
 
-Ce qui manque encore : le décollage en courant (le vol démarre en l'air), les bâtiments en 3D,
+Ce qui manque encore : les bâtiments en 3D,
 l'eau animée, des arbres réalistes, le téléchargement d'un site à l'avance.
 
 **Ce jeu n'est pas un outil de formation au parapente.** Le modèle de vol est simplifié.
@@ -26,7 +29,7 @@ Les positions des décollages et atterrissages sont approximatives.
 
 ## Installer
 
-**[Télécharger parapente-0.4.apk](https://github.com/tetoutou/Parapente/raw/main/apk/parapente-0.4.apk)**
+**[Télécharger parapente-0.5.apk](https://github.com/tetoutou/Parapente/raw/main/apk/parapente-0.5.apk)**
 
 Autre possibilité, pour la toute dernière version :
 Onglet **Actions** du dépôt → dernier lancement « APK » → `parapente-apk`, à décompresser,
@@ -41,7 +44,9 @@ en haut bras levé, en bas frein à fond.
 
 | Geste | Effet |
 |---|---|
-| Un frein à moitié | Virage |
+| Maintenir GONFLER puis COURIR | Décollage, face au vent et à la pente. Par vent fort, un peu de frein quand la voile arrive au-dessus |
+| Sellette | Virage qui perd peu d'altitude |
+| Un frein à moitié | Virage plus serré, qui perd davantage |
 | Un frein appuyé plusieurs secondes | Spirale engagée |
 | Un seul frein à fond | Vrille : relever cette main |
 | Les deux à fond plus d'une seconde environ | Décrochage : remonter les mains |
@@ -64,6 +69,13 @@ La première proposition envisageait Unity ; ce choix permet un prototype léger
 
 | Donnée | Source | Conditions |
 |---|---|---|
-| Photos aériennes | [IGN, Géoplateforme](https://geoservices.ign.fr/) | Licence Ouverte Etalab 2.0, mention « © IGN » |
+| Photos, France et outre-mer (partiel) | [IGN, Géoplateforme](https://geoservices.ign.fr/) | Licence Ouverte Etalab 2.0, mention « © IGN » |
+| Photos, Suisse | [swisstopo SWISSIMAGE](https://www.swisstopo.admin.ch/) | Données ouvertes, mention « © swisstopo » |
+| Photos, Autriche | [basemap.at](https://basemap.at/) | CC BY 4.0 |
+| Photos, Espagne | [PNOA, IGN España](https://pnoa.ign.es/) | CC BY 4.0 |
+| Photos, États-Unis | [USGS National Map](https://www.usgs.gov/programs/national-geospatial-program/national-map) | Domaine public |
+| Photos, reste du monde (10 m) | [Sentinel-2 cloudless 2016](https://s2maps.eu/) par EOX | CC BY 4.0, données Copernicus Sentinel modifiées 2016 |
+| Fond de carte hors de France | [EOX::Maps](https://maps.eox.at/) | Données © OpenStreetMap ; conditions d'usage du service à vérifier avant toute diffusion commerciale |
+| Recherche de lieux | [Nominatim](https://nominatim.org/) | © OpenStreetMap, ODbL, une requête à la fois |
 | Relief | [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) (Mapzen) | [Attributions des sources](https://github.com/tilezen/joerd/blob/master/docs/attribution.md) |
 | Moteur 3D | [three.js](https://threejs.org/) | MIT |

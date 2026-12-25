@@ -17,7 +17,7 @@ export function createPilot(x, y, z, heading) {
   return {
     x, y, z, heading, speed: TRIM, bank: 0, bankRate: 0, vy: -1.1, vx: 0, vz: 0,
     pitch: 0, pitchRate: 0,          // tangage de la voile : + en arrière, - abattée
-    left: 0, right: 0, accel: 0, flare: 0, t: 0,
+    left: 0, right: 0, accel: 0, shift: 0, flare: 0, t: 0,
     stalled: false, stallTime: 0, stalledFor: 0,
     spin: 0, spinTime: 0, spiral: 0,
     collapse: 0, collapseTime: 0, front: 0, surge: 0, ears: 0, reserve: false,
@@ -43,7 +43,7 @@ function dive(p, strength) {
 
 /**
  * Avance le vol d'un pas.
- * input: { left, right, accel } entre 0 et 1, ears : booléen.
+ * input: { left, right, accel } entre 0 et 1, shift (sellette) entre -1 et 1, ears : booléen.
  * air: { wx, wz, lift, turbulence } air autour du pilote.
  */
 export function step(p, input, air, dt, random = Math.random) {
@@ -119,7 +119,11 @@ export function step(p, input, air, dt, random = Math.random) {
   p.ears = approach(p.ears, input.ears ? 1 : 0, 3, dt);
 
   let { speed, sink } = polar(sym, accel);
-  let bankTarget = clamp(diff * 0.7, -0.7, 0.7);
+  // Virage : le frein fait tourner mais traîne ; la sellette incline sans presque rien coûter.
+  p.shift = approach(p.shift, clamp(input.shift || 0, -1, 1), 5, dt);
+  let bankTarget = clamp(diff * 0.7 + p.shift * 0.4, -0.95, 0.95);
+  sink += Math.abs(diff) * 0.6;
+  speed -= Math.abs(diff) * 0.8;
   bankTarget += Math.sign(diff) * p.spiral ** 2 * 0.45;
   sink += p.spiral ** 2 * 9 + p.ears * 1.4 + Math.max(0, -p.pitch) * 2.5;
   speed += p.spiral * 6 - p.ears * 0.4 + Math.max(0, -p.pitch) * 4 - Math.max(0, p.pitch) * 2;
@@ -156,6 +160,61 @@ export function step(p, input, air, dt, random = Math.random) {
   p.vz = dir.z * forward + air.wz;
   p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
   return p;
+}
+
+// ---------- Décollage à pied ----------
+export const createLaunch = () => ({ wing: 0, rate: 0, run: 0, up: false, failed: 0 });
+
+/**
+ * Avance le pilote au sol. Renvoie true quand il quitte le sol.
+ * wing va de 0 (voile étalée) à 1 (voile au-dessus de la tête).
+ * input.go : gonfler puis courir. slope : tangente de la pente devant soi (> 0 en descente).
+ */
+export function stepLaunch(p, l, input, air, slope, dt) {
+  const left = input.left || 0, right = input.right || 0, shift = input.shift || 0;
+  const mean = (left + right) / 2;
+  p.t += dt;
+  l.failed = Math.max(0, l.failed - dt);
+  if (l.failed) input = { ...input, go: false };
+
+  // Voile posée : on s'oriente sur place. En course, on corrige le cap.
+  const turn = clamp(right - left + shift, -1, 1);
+  if (l.wing < 0.1 ? !input.go : l.up) p.heading = (p.heading + turn * (l.up ? 0.5 : 0.9) * dt + 2 * Math.PI) % (2 * Math.PI);
+  const dir = headingVector(p.heading);
+  const headwind = -(air.wx * dir.x + air.wz * dir.z);
+
+  const top = l.up ? clamp(6.6 + 7 * slope, 2, 9.5) * (1 - 0.5 * Math.max(0, mean - 0.4)) : 2.2;
+  l.run = approach(l.run, input.go ? top : 0, input.go ? 1.3 : 3, dt);
+  const airspeed = l.run + headwind;
+
+  // Montée de la voile, freinée si on tire trop sur les commandes.
+  if (l.wing > 0 || input.go) l.rate = (airspeed - 1.2) * 0.28 - Math.max(0, mean - 0.35) * 3;
+  else l.rate = 0;
+  l.wing = clamp(l.wing + l.rate * dt, 0, 1);
+  if (!l.up && l.wing >= 1) { l.up = true; p.pitch = 0; p.pitchRate = -l.rate * 1.3; }
+  if (l.up && l.wing < 0.85) l.up = false;
+
+  // Au-dessus, elle veut dépasser le pilote : un peu de frein la temporise.
+  if (l.up) {
+    p.pitchRate += (-3.6 * p.pitch - 2 * (0.25 + (mean > 0.08 ? 1.6 : 0)) * 1.9 * p.pitchRate) * dt;
+    p.pitch += p.pitchRate * dt;
+    if (p.pitch < -0.45) { l.wing = 0; l.up = false; l.failed = 1.8; }
+  }
+  if (!l.up) { p.pitch = 0; p.pitchRate = 0; }
+
+  p.vx = dir.x * l.run; p.vz = dir.z * l.run; p.vy = -l.run * slope;
+  p.x += p.vx * dt; p.z += p.vz * dt;
+  p.speed = Math.max(0, airspeed);
+  p.left = left; p.right = right;
+  p.bank = 0; p.bankRate = 0;
+
+  // On s'envole quand la vitesse air suffit ; un peu de frein aide à porter.
+  if (l.up && p.pitch > -0.3 && airspeed > 8.4 - 2.2 * Math.min(mean, 0.5)) {
+    p.vy += 0.6;
+    p.stallTime = 0; p.flare = 0;
+    return true;
+  }
+  return false;
 }
 
 const hash = (a, b, s) => {

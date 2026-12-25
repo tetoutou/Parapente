@@ -2,14 +2,23 @@
 """Sert le jeu sur http://127.0.0.1:8765 pour le tester dans un navigateur."""
 import functools
 import http.server
+import json
+import os
+import tempfile
 import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent / "app/src/main/assets/www"
-DEM = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"
-IMG = ("https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0"
-       "&LAYER=ORTHOIMAGERY.ORTHOPHOTOS&STYLE=normal&TILEMATRIXSET=PM&FORMAT=image/jpeg"
-       "&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}")
+TILES = json.loads((ROOT / "tiles.json").read_text())
+SEARCH = "https://nominatim.openstreetmap.org/search?format=json&limit=1&accept-language=fr&"
+CACHE = Path(tempfile.gettempdir()) / "parapente-tiles"
+CACHE.mkdir(exist_ok=True)
+
+
+def fetch(url):
+    request = urllib.request.Request(url, headers={"User-Agent": "parapente-game/0.5"})
+    with urllib.request.urlopen(request, timeout=20) as r:
+        return r.read()
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
@@ -19,24 +28,32 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         pass
 
     def do_GET(self):
-        parts = self.path.split("?")[0].strip("/").split("/")
-        if len(parts) == 4 and parts[0] in ("dem", "img") and all(p.isdigit() for p in parts[1:]):
-            z, x, y = parts[1:]
-            url = (DEM if parts[0] == "dem" else IMG).format(z=z, x=x, y=y)
-            try:
-                with urllib.request.urlopen(url, timeout=20) as r:
-                    data = r.read()
-                    kind = r.headers["Content-Type"]
-            except OSError:
-                self.send_error(404)
+        path, _, query = self.path.partition("?")
+        parts = path.strip("/").split("/")
+        if parts[0] == "img":
+            parts = parts[1:]
+        try:
+            if path == "/search":
+                data = fetch(SEARCH + query)
+            elif len(parts) == 4 and parts[0] in TILES and all(p.isdigit() for p in parts[1:]):
+                cached = CACHE / "_".join(parts)
+                if cached.exists():
+                    data = cached.read_bytes()
+                else:
+                    data = fetch(TILES[parts[0]].format(z=parts[1], x=parts[2], y=parts[3]))
+                    partial = f"{cached}.{os.urandom(4).hex()}"
+                    Path(partial).write_bytes(data)
+                    os.replace(partial, cached)
+            else:
+                super().do_GET()
                 return
-            self.send_response(200)
-            self.send_header("Content-Type", kind)
-            self.send_header("Content-Length", str(len(data)))
-            self.end_headers()
-            self.wfile.write(data)
+        except OSError:
+            self.send_error(404)
             return
-        super().do_GET()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
 
 
 if __name__ == "__main__":

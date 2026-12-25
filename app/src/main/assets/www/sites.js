@@ -8,7 +8,7 @@ export const SITES = [
   { id: 'puydedome', name: 'Puy de Dôme', region: 'Auvergne',
     takeoff: [45.7723, 2.9620], landing: null, windFrom: null },
   { id: 'pilat', name: 'Dune du Pilat', region: 'Gironde · bord de mer',
-    takeoff: [44.5882, -1.2126], landing: null, windFrom: 270 },
+    takeoff: [44.5885, -1.2142], landing: null, windFrom: 270 },
   { id: 'millau', name: 'Millau · Puncho d\'Agast', region: 'Aveyron',
     takeoff: [44.1097, 3.1008], landing: null, windFrom: null },
 ];

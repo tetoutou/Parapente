@@ -1,5 +1,6 @@
 // Relief et photos aériennes chargés par tuiles autour du pilote.
 import * as THREE from './three.module.js';
+import { loadImage } from './imagery.js';
 
 const R = 6378137;
 const WORLD = 2 * Math.PI * R;
@@ -8,18 +9,11 @@ const MAX_ZOOM = 17;
 const DEM_ZOOM = 14;
 const GRID = 32;
 
-const loadImage = url => new Promise(resolve => {
-  const img = new Image();
-  img.onload = () => resolve(img);
-  img.onerror = () => resolve(null);
-  img.src = url;
-});
-
 function pixels(img) {
   const c = document.createElement('canvas');
   c.width = c.height = 256;
   const ctx = c.getContext('2d', { willReadFrequently: true });
-  ctx.drawImage(img, 0, 0);
+  ctx.drawImage(img, 0, 0, 256, 256);
   return ctx.getImageData(0, 0, 256, 256).data;
 }
 
@@ -32,7 +26,10 @@ function sample(d, u, v) {
 }
 
 export class Terrain {
-  constructor(scene, lat, lon) {
+  /** photos : fournisseur de tuiles (voir imagery.js), inutile pour lire seulement le relief. */
+  constructor(scene, lat, lon, photos = null) {
+    this.source = photos;
+    this.clearings = [];        // zones sans arbres : { x, z, r }
     this.group = new THREE.Group();
     scene.add(this.group);
     this.k = Math.cos(lat * Math.PI / 180);
@@ -112,12 +109,19 @@ export class Terrain {
     return 0;
   }
 
+  /** Pente autour d'un point : inclinaison (tangente) et direction de la descente en degrés. */
+  slopeAt(x, z, d = 40) {
+    const gx = (this.heightAt(x + d, z) - this.heightAt(x - d, z)) / (2 * d);
+    const gz = (this.heightAt(x, z + d) - this.heightAt(x, z - d)) / (2 * d);
+    return { slope: Math.hypot(gx, gz), downhill: (Math.atan2(-gx, gz) * 180 / Math.PI + 360) % 360 };
+  }
+
   async build(n) {
     n.state = 'loading';
     const dz = Math.min(n.z, DEM_ZOOM), m = 2 ** (n.z - dz);
     const [d, img] = await Promise.all([
       this.dem(dz, Math.floor(n.x / m), Math.floor(n.y / m)),
-      loadImage(`img/${n.z}/${n.x}/${n.y}`),
+      this.source.tile(n.z, n.x, n.y),
     ]);
     if (this.disposed || n.state !== 'loading') return;
     if (!d) { n.state = 'failed'; n.retryAt = performance.now() + 5000; this.failures++; return; }
@@ -156,6 +160,8 @@ export class Terrain {
     for (let u = 0; u < 1; u += step) for (let v = 0; v < 1; v += step) {
       const a = u + (rand() - 0.5) * step, b = v + (rand() - 0.5) * step;
       if (a < 0 || a >= 1 || b < 0 || b >= 1) continue;
+      const wx = n.x0 + (n.x1 - n.x0) * a, wz = n.z0 + (n.z1 - n.z0) * b;
+      if (this.clearings.some(c => Math.hypot(wx - c.x, wz - c.z) < c.r)) continue;
       const q = (((b * 256) | 0) * 256 + ((a * 256) | 0)) * 4, r = px[q], g = px[q + 1], bl = px[q + 2];
       if (g < 105 && g > r + 3 && g > bl * 0.92 && bl < r + 10 && r < 90) list.push([a, b, 5 + rand() * 6, r, g, bl]);
     }

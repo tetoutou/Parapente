@@ -41,8 +41,20 @@ function wingPoint(out, s, c, top, billow, pose) {
   if (pose.spin * s > 0) { z += a * 1.6; y -= a * 0.4; }
 
   // Tangage autour des élévateurs.
-  const cos = Math.cos(pose.pitch), sin = Math.sin(pose.pitch), h = y - 0.7;
-  return out.set(x, 0.7 + h * cos - z * sin, h * sin + z * cos);
+  const angle = pose.pitch + pose.lay * 1.55;
+  const cos = Math.cos(angle), sin = Math.sin(angle), h = y - 0.7;
+  out.set(x, 0.7 + h * cos - z * sin, h * sin + z * cos);
+  if (pose.lay > 0) {
+    // Au sol : étalée derrière le pilote sur l'extrados, bord d'attaque au plus loin.
+    const flat = smooth(0.6, 1, pose.lay);
+    const zLaid = h + 0.7 - z;
+    const wrinkle = 0.05 + 0.05 * Math.sin(s * 40 + c * 6) + offset * -0.25;
+    out.z += (zLaid - out.z) * flat;
+    const floor = -0.98 + out.z * pose.slope;
+    out.y += (floor + Math.max(0.03, wrinkle + 0.1) - out.y) * flat;
+    out.y = Math.max(out.y, floor + 0.03);
+  }
+  return out;
 }
 
 /** Tissu peint. u suit l'envergure, v la corde (0 = bord d'attaque). */
@@ -325,15 +337,17 @@ function createPilot() {
   const accent = cloth(0xc8361a, 0.6), strap = cloth(0x0e1013, 0.9), metal =
     new THREE.MeshStandardMaterial({ color: 0xc9ced6, roughness: 0.25, metalness: 0.95 });
 
-  // Cocon : enveloppe les jambes jusqu'aux pieds.
-  pilot.add(loft([
+  // Cocon : enveloppe les jambes jusqu'aux pieds. Caché au sol et pour l'atterrissage.
+  const pod = new THREE.Group();
+  pilot.add(pod);
+  pod.add(loft([
     [0, -0.3, 0.52, 0.02, 0.02], [0, -0.31, 0.42, 0.13, 0.13], [0, -0.35, 0.22, 0.235, 0.19],
     [0, -0.39, -0.08, 0.25, 0.165], [0, -0.4, -0.45, 0.2, 0.135], [0, -0.42, -0.82, 0.15, 0.105],
     [0, -0.43, -1.12, 0.1, 0.082], [0, -0.43, -1.27, 0.02, 0.02],
   ], harness));
   // Liserés du cocon
   for (const s of [-1, 1]) {
-    pilot.add(tube([[s * 0.1, -0.3, 0.44], [s * 0.225, -0.31, 0.18], [s * 0.24, -0.35, -0.1],
+    pod.add(tube([[s * 0.1, -0.3, 0.44], [s * 0.225, -0.31, 0.18], [s * 0.24, -0.35, -0.1],
       [s * 0.19, -0.37, -0.46], [s * 0.14, -0.39, -0.82], [s * 0.085, -0.41, -1.14]], 0.017, accent, 40));
   }
   // Dosseret : protection dorsale et secours.
@@ -375,7 +389,39 @@ function createPilot() {
     new THREE.MeshStandardMaterial({ color: 0x9fd8b0, emissive: 0x3c6e4a, roughness: 0.2 }));
   screen.position.y = 0.022;
   deck.add(screen);
-  pilot.add(deck);
+  pod.add(deck);
+
+  // Jambes, visibles quand le cocon est ouvert.
+  const trousers = cloth(0x343a46), boots = cloth(0x4a3a2c, 0.7);
+  const legGroup = new THREE.Group();
+  pilot.add(legGroup);
+  legGroup.add(loft([[0, -0.24, 0.1, 0.16, 0.12], [0, -0.38, 0.1, 0.17, 0.125], [0, -0.45, 0.09, 0.1, 0.09]], trousers));
+  const legs = [-1, 1].map(side => {
+    const thigh = limb(0.092, 0.066, trousers), shin = limb(0.064, 0.046, trousers), ankle = limb(0.052, 0.055, boots);
+    const boot = new THREE.Mesh(new THREE.CapsuleGeometry(0.05, 0.15, 4, 12), boots);
+    boot.scale.set(0.95, 1, 0.85);
+    legGroup.add(thigh, shin, ankle, boot);
+    return { side, thigh, shin, ankle, boot };
+  });
+  /** stride : phase de la foulée ; effort : 0 immobile, 1 pleine course. */
+  const moveLegs = (stride, effort) => legs.forEach(({ side, thigh, shin, ankle, boot }) => {
+    const a = stride + (side > 0 ? Math.PI : 0);
+    const hip = V(side * 0.095, -0.4, 0.09);
+    const foot = V(side * 0.11, -0.9 + Math.max(0, Math.cos(a)) * 0.24 * effort, 0.08 - Math.sin(a) * 0.4 * effort);
+    const L = 0.29, to = foot.clone().sub(hip);
+    const d = clamp(to.length(), 0.1, 2 * L - 0.004);
+    to.normalize();
+    foot.copy(hip).addScaledVector(to, d);
+    const forward = V(0, 0.1, -1);
+    forward.addScaledVector(to, -forward.dot(to)).normalize();
+    const knee = hip.clone().addScaledVector(to, d / 2).addScaledVector(forward, Math.sqrt(L * L - d * d / 4));
+    thigh.userData.join(hip, knee);
+    shin.userData.join(knee, foot);
+    ankle.userData.join(knee.clone().lerp(foot, 0.75), foot);
+    boot.position.copy(foot).add(V(0, -0.045, -0.055));
+    boot.rotation.set(Math.PI / 2 + Math.max(0, -Math.sin(a)) * 0.5 * effort, 0, 0);
+  });
+  moveLegs(0, 0);
 
   const head = createHelmet();
   head.position.set(0, 0.47, 0.08);
@@ -419,7 +465,8 @@ function createPilot() {
     return hand;
   });
 
-  return { group: pilot, head, moveArms };
+  const standing = on => { pod.visible = !on; legGroup.visible = on; };
+  return { group: pilot, head, moveArms, moveLegs, standing };
 }
 
 function createReserve() {
@@ -453,10 +500,11 @@ export function createGlider() {
   reserve.visible = false;
   root.add(canopy, pilot.group, reserve);
 
-  const pose = { left: 0, right: 0, side: 0, fold: 0, collapse: false, ears: 0, front: 0, stall: 0, spin: 0, pitch: 0 };
+  const pose = { left: 0, right: 0, side: 0, fold: 0, collapse: false, ears: 0, front: 0, stall: 0, spin: 0, pitch: 0, lay: 0, slope: 0 };
   let drawn = '';
   root.userData.pose = ({ left = 0, right = 0, collapse = 0, reserve: open = false,
-    ears = 0, front = 0, stall = false, spin = 0, pitch = 0 }) => {
+    ears = 0, front = 0, stall = false, spin = 0, pitch = 0, shift = 0,
+    legs = false, stride = 0, effort = 0, lay = 0, slope = 0 }) => {
     // Lissage : la voile et les bras ne sautent pas d'une position à l'autre.
     pose.left += (left - pose.left) * 0.18;
     pose.right += (right - pose.right) * 0.18;
@@ -467,16 +515,22 @@ export function createGlider() {
     pose.front += ((front ? 1 : 0) - pose.front) * 0.15;
     pose.stall += ((stall ? 1 : 0) - pose.stall) * 0.1;
     pose.spin = spin;
-    pose.pitch = pitch * 0.45;   // avance de la voile sur le pilote
+    pose.pitch = pitch * (legs && effort ? 1 : 0.45);   // avance de la voile sur le pilote
+    pose.lay = lay;                // 0 : au-dessus de la tête, 1 : étalée au sol
+    pose.slope = slope;
+    pilot.standing(legs);
+    if (legs) pilot.moveLegs(stride, effort);
     reserve.visible = open;
     canopy.visible = !open;
     pilot.head.rotation.set(0, (pose.left - pose.right) * 0.5, 0);
-    pilot.group.rotation.z = (pose.left - pose.right) * 0.12;   // appui sellette
-    const key = [pose.left, pose.right, pose.fold * pose.side, pose.ears, pose.front, pose.stall, pose.spin, pose.pitch]
+    pilot.group.rotation.z = (pose.left - pose.right) * 0.08 - shift * 0.24;   // appui sellette
+    pilot.group.position.x = shift * 0.07;
+    const key = [pose.left, pose.right, pose.fold * pose.side, pose.ears, pose.front, pose.stall, pose.spin, pose.pitch, pose.lay,
+      pose.lay ? slope : 0, shift]
       .map(v => v.toFixed(2)).join();
     if (key === drawn) return;
     drawn = key;
-    const hands = pilot.moveArms(pose).map(h => h.clone().applyEuler(pilot.group.rotation));
+    const hands = pilot.moveArms(pose).map(h => h.clone().applyEuler(pilot.group.rotation).add(pilot.group.position));
     wing.shape(pose);
     lines.shape(pose, hands);
   };

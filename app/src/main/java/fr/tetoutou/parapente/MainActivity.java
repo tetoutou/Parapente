@@ -1,23 +1,36 @@
 package fr.tetoutou.parapente;
 
 import android.app.Activity;
+import android.hardware.Sensor;
+import android.hardware.SensorEvent;
+import android.hardware.SensorEventListener;
+import android.hardware.SensorManager;
+import android.net.Uri;
 import android.os.Bundle;
+import android.view.Surface;
 import android.view.View;
 import android.view.WindowManager;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
+import org.json.JSONException;
+import org.json.JSONObject;
+
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.regex.Matcher;
@@ -27,12 +40,17 @@ import java.util.regex.Pattern;
  * Affiche le jeu dans une WebView. Les pages sont servies depuis l'application
  * et les tuiles de carte sont téléchargées puis gardées sur le téléphone.
  */
-public class MainActivity extends Activity {
+public class MainActivity extends Activity implements SensorEventListener {
     private static final String HOST = "parapente.invalid";
     private static final long CACHE_LIMIT = 600L * 1024 * 1024;
-    private static final Pattern TILE = Pattern.compile("^/(dem|img)/(\\d+)/(\\d+)/(\\d+)$");
+    private static final Pattern TILE = Pattern.compile("^/(?:img/)?([a-z0-9]+)/(\\d+)/(\\d+)/(\\d+)$");
+    private static final String SEARCH =
+            "https://nominatim.openstreetmap.org/search?format=json&limit=1&accept-language=fr&q=";
 
     private WebView web;
+    private JSONObject sources;
+    private SensorManager sensors;
+    private volatile double tilt;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -40,18 +58,27 @@ public class MainActivity extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         new Thread(this::trimCache).start();
 
+        sensors = getSystemService(SensorManager.class);
+        try (InputStream in = getAssets().open("www/tiles.json")) {
+            sources = new JSONObject(new String(readAll(in), StandardCharsets.UTF_8));
+        } catch (IOException | JSONException e) {
+            throw new IllegalStateException(e);
+        }
+
         web = new WebView(this);
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setMediaPlaybackRequiresUserGesture(false);
         settings.setAllowFileAccess(false);
+        settings.setDomStorageEnabled(true);
+        web.addJavascriptInterface(new Bridge(), "Native");
         web.setWebViewClient(new WebViewClient() {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 if (!HOST.equals(request.getUrl().getHost())) {
                     return null;
                 }
-                return serve(request.getUrl().getPath());
+                return serve(request.getUrl());
             }
 
             @Override
@@ -63,10 +90,55 @@ public class MainActivity extends Activity {
         web.loadUrl("https://" + HOST + "/index.html");
     }
 
-    private WebResourceResponse serve(String path) {
+    /** Fonctions appelées par le jeu. */
+    private class Bridge {
+        /** Inclinaison du téléphone comme un volant, en radians, positive vers la droite. */
+        @JavascriptInterface
+        public double tilt() {
+            return tilt;
+        }
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onSensorChanged(SensorEvent event) {
+        float x = event.values[0];
+        float y = event.values[1];
+        float z = event.values[2];
+        // Composante de la gravité vers la droite de l'écran, selon son orientation.
+        double right;
+        switch (getWindowManager().getDefaultDisplay().getRotation()) {
+            case Surface.ROTATION_90:
+                right = -y;
+                break;
+            case Surface.ROTATION_180:
+                right = -x;
+                break;
+            case Surface.ROTATION_270:
+                right = y;
+                break;
+            default:
+                right = x;
+        }
+        double norm = Math.sqrt(x * x + y * y + z * z);
+        if (norm > 1) {
+            double angle = Math.asin(Math.max(-1, Math.min(1, -right / norm)));
+            tilt += (angle - tilt) * 0.25;
+        }
+    }
+
+    @Override
+    public void onAccuracyChanged(Sensor sensor, int accuracy) {
+    }
+
+    private WebResourceResponse serve(Uri uri) {
+        String path = uri.getPath();
         try {
+            if (path.equals("/search")) {
+                return search(uri.getQueryParameter("q"));
+            }
             Matcher tile = TILE.matcher(path);
-            if (tile.matches()) {
+            if (tile.matches() && sources.has(tile.group(1))) {
                 return tile(tile.group(1), tile.group(2), tile.group(3), tile.group(4));
             }
             String type = path.endsWith(".js") ? "text/javascript"
@@ -77,28 +149,48 @@ public class MainActivity extends Activity {
         }
     }
 
-    private WebResourceResponse tile(String kind, String z, String x, String y) throws IOException {
-        boolean dem = kind.equals("dem");
-        String type = dem ? "image/png" : "image/jpeg";
-        File file = new File(getCacheDir(), "tiles/" + kind + "_" + z + "_" + x + "_" + y);
-        if (!file.exists()) {
-            String url = dem
-                    ? "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/" + z + "/" + x + "/" + y + ".png"
-                    : "https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0"
-                            + "&LAYER=ORTHOIMAGERY.ORTHOPHOTOS&STYLE=normal&TILEMATRIXSET=PM&FORMAT=image/jpeg"
-                            + "&TILEMATRIX=" + z + "&TILEROW=" + y + "&TILECOL=" + x;
-            download(url, file);
+    private WebResourceResponse search(String query) throws IOException {
+        HttpURLConnection connection = open(SEARCH + Uri.encode(query == null ? "" : query));
+        try (InputStream in = connection.getInputStream()) {
+            return new WebResourceResponse("application/json", "utf-8", new ByteArrayInputStream(readAll(in)));
+        } finally {
+            connection.disconnect();
         }
-        file.setLastModified(System.currentTimeMillis());
-        InputStream in = new FileInputStream(file);
-        return new WebResourceResponse(type, null, in);
     }
 
-    private void download(String url, File file) throws IOException {
+    private WebResourceResponse tile(String source, String z, String x, String y) throws IOException {
+        File file = new File(getCacheDir(), "tiles/" + source + "_" + z + "_" + x + "_" + y);
+        if (!file.exists()) {
+            download(sources.optString(source).replace("{z}", z).replace("{x}", x).replace("{y}", y), file);
+        }
+        file.setLastModified(System.currentTimeMillis());
+        String type = source.equals("dem") || source.equals("plan") ? "image/png" : "image/jpeg";
+        return new WebResourceResponse(type, null, new FileInputStream(file));
+    }
+
+    private static byte[] readAll(InputStream in) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        copy(in, out);
+        return out.toByteArray();
+    }
+
+    private static void copy(InputStream in, OutputStream out) throws IOException {
+        byte[] buffer = new byte[16384];
+        for (int n; (n = in.read(buffer)) > 0; ) {
+            out.write(buffer, 0, n);
+        }
+    }
+
+    private static HttpURLConnection open(String url) throws IOException {
         HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
         connection.setConnectTimeout(10000);
         connection.setReadTimeout(20000);
-        connection.setRequestProperty("User-Agent", "parapente-game/0.1");
+        connection.setRequestProperty("User-Agent", "parapente-game/0.5");
+        return connection;
+    }
+
+    private void download(String url, File file) throws IOException {
+        HttpURLConnection connection = open(url);
         File folder = file.getParentFile();
         folder.mkdirs();
         File partial = File.createTempFile("part", null, folder);
@@ -107,10 +199,7 @@ public class MainActivity extends Activity {
                 throw new IOException("HTTP " + connection.getResponseCode());
             }
             try (InputStream in = connection.getInputStream(); FileOutputStream out = new FileOutputStream(partial)) {
-                byte[] buffer = new byte[16384];
-                for (int n; (n = in.read(buffer)) > 0; ) {
-                    out.write(buffer, 0, n);
-                }
+                copy(in, out);
             }
             if (!partial.renameTo(file)) {
                 throw new IOException("cache");
@@ -158,6 +247,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onPause() {
+        sensors.unregisterListener(this);
         web.onPause();
         super.onPause();
     }
@@ -166,6 +256,13 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         web.onResume();
+        Sensor sensor = sensors.getDefaultSensor(Sensor.TYPE_GRAVITY);
+        if (sensor == null) {
+            sensor = sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
+        }
+        if (sensor != null) {
+            sensors.registerListener(this, sensor, SensorManager.SENSOR_DELAY_GAME);
+        }
     }
 
     @Override
