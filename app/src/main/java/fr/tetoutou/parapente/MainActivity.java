@@ -1,6 +1,8 @@
 package fr.tetoutou.parapente;
 
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
 import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
@@ -44,6 +46,8 @@ public class MainActivity extends Activity implements SensorEventListener {
     private static final String HOST = "parapente.invalid";
     private static final long CACHE_LIMIT = 600L * 1024 * 1024;
     private static final Pattern TILE = Pattern.compile("^/(?:img/)?([a-z0-9]+)/(\\d+)/(\\d+)/(\\d+)$");
+    private static final String WIND = "https://api.openwindmap.org/v1/live-with-meta/";
+    private static final String METEO = "https://api.met.no/weatherapi/locationforecast/2.0/compact";
     private static final String SEARCH =
             "https://nominatim.openstreetmap.org/search?format=json&limit=1&accept-language=fr&q=";
 
@@ -83,7 +87,15 @@ public class MainActivity extends Activity implements SensorEventListener {
 
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                return !HOST.equals(request.getUrl().getHost());
+                if (HOST.equals(request.getUrl().getHost())) {
+                    return false;
+                }
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, request.getUrl()));
+                } catch (ActivityNotFoundException e) {
+                    // Pas de navigateur : le lien ne fait rien.
+                }
+                return true;
             }
         });
         setContentView(web);
@@ -135,7 +147,14 @@ public class MainActivity extends Activity implements SensorEventListener {
         String path = uri.getPath();
         try {
             if (path.equals("/search")) {
-                return search(uri.getQueryParameter("q"));
+                return api(SEARCH + param(uri, "q"));
+            }
+            if (path.equals("/wind")) {
+                return api(WIND + param(uri, "id"));
+            }
+            if (path.equals("/meteo")) {
+                return api(METEO + "?lat=" + param(uri, "lat") + "&lon=" + param(uri, "lon")
+                        + "&altitude=" + param(uri, "alt"));
             }
             Matcher tile = TILE.matcher(path);
             if (tile.matches() && sources.has(tile.group(1))) {
@@ -149,8 +168,13 @@ public class MainActivity extends Activity implements SensorEventListener {
         }
     }
 
-    private WebResourceResponse search(String query) throws IOException {
-        HttpURLConnection connection = open(SEARCH + Uri.encode(query == null ? "" : query));
+    private static String param(Uri uri, String name) {
+        String value = uri.getQueryParameter(name);
+        return Uri.encode(value == null ? "" : value);
+    }
+
+    private WebResourceResponse api(String url) throws IOException {
+        HttpURLConnection connection = open(url);
         try (InputStream in = connection.getInputStream()) {
             return new WebResourceResponse("application/json", "utf-8", new ByteArrayInputStream(readAll(in)));
         } finally {
@@ -185,7 +209,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
         connection.setConnectTimeout(10000);
         connection.setReadTimeout(20000);
-        connection.setRequestProperty("User-Agent", "parapente-game/0.5");
+        connection.setRequestProperty("User-Agent", "parapente-game/0.6");
         return connection;
     }
 

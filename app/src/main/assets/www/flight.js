@@ -59,6 +59,16 @@ export function step(p, input, air, dt, random = Math.random) {
   p.left = left; p.right = right; p.accel = accel;
   if (p.lastLift !== undefined) p.pitchRate += clamp(air.lift - p.lastLift, -0.4, 0.4) * 0.3;
   p.lastLift = air.lift;
+  // Rafale ou cisaillement : par inertie, un vent de face qui forcit fait monter et cabre
+  // la voile ; un vent de face qui tombe (abri d'un relief, sol) la fait plonger.
+  const facing = headingVector(p.heading);
+  if (p.lastWx !== undefined && !p.stalled) {
+    const shear = clamp((p.lastWx - air.wx) * facing.x + (p.lastWz - air.wz) * facing.z, -1.5, 1.5);
+    p.shear = clamp((p.shear || 0) + shear, -4, 4);
+    p.pitchRate += shear * 0.16;
+  }
+  p.lastWx = air.wx; p.lastWz = air.wz;
+  p.shear = approach(p.shear || 0, 0, 0.7, dt);
   const rough = air.turbulence || 0;
   const rest = 0.1 * sym - 0.13 * accel;
   p.pitchRate += (3.6 * (rest - p.pitch) - 2 * (0.13 + 0.45 * mean) * 1.9 * p.pitchRate
@@ -153,7 +163,7 @@ export function step(p, input, air, dt, random = Math.random) {
   if (!p.spin) sink /= Math.pow(cos, 1.5);
 
   const flareLift = Math.min(p.flare, 1) * 1.3;
-  p.vy = approach(p.vy, air.lift - sink + flareLift, 2.5, dt);
+  p.vy = approach(p.vy, air.lift - sink + flareLift + p.shear * 0.55, 2.5, dt);
   const forward = Math.max(0, p.speed - Math.min(p.flare, 1) * 3.5);
   const dir = headingVector(p.heading);
   p.vx = dir.x * forward + air.wx;
@@ -191,7 +201,7 @@ export function stepLaunch(p, l, input, air, slope, dt) {
   if (l.wing > 0 || input.go) l.rate = (airspeed - 1.2) * 0.28 - Math.max(0, mean - 0.35) * 3;
   else l.rate = 0;
   l.wing = clamp(l.wing + l.rate * dt, 0, 1);
-  if (!l.up && l.wing >= 1) { l.up = true; p.pitch = 0; p.pitchRate = -l.rate * 1.3; }
+  if (!l.up && l.wing >= 1) { l.up = true; p.pitch = 0; p.pitchRate = -l.rate * 0.98; }
   if (l.up && l.wing < 0.85) l.up = false;
 
   // Au-dessus, elle veut dépasser le pilote : un peu de frein la temporise.
@@ -252,36 +262,72 @@ export function thermalLift(x, y, z, ground, weather, wind) {
   return lift * fade;
 }
 
+// Distances le long du vent où l'on lit le relief, en mètres (négatif : en amont).
+const ALONG = [-1600, -1150, -820, -580, -400, -270, -175, -105, -55, -18, 18, 55, 105, 175, 270, 400, 580, 820, 1150];
+const ACROSS = [[0, 0.5], [-140, 0.25], [140, 0.25]];
+
 /**
- * Air au point donné : vent, ascendance (thermique + pente) et turbulence.
- * heightAt(x, z) renvoie l'altitude du sol en mètres.
+ * Écoulement du vent autour du relief.
+ * Au-dessus : écoulement potentiel en tranches. L'air suit la pente, monte devant, accélère
+ * sur la crête, et l'effet s'étend d'autant plus haut que le relief est large.
+ * Derrière : l'air décolle du sol si la pente est raide et forme un sillage de rotors.
+ * Renvoie up (m/s), boost (facteur de vitesse du vent) et wake (0 à 1).
+ */
+export function flowOver(x, y, z, wind, heightAt) {
+  const U = Math.hypot(wind.x, wind.z);
+  if (U < 0.1) return { up: 0, boost: 1, wake: 0 };
+  const ex = wind.x / U, ez = wind.z / U;
+  const h = ALONG.map(s => ACROSS.reduce((sum, [c, k]) =>
+    sum + k * heightAt(x + ex * s - ez * c, z + ez * s + ex * c), 0));
+  const a = Math.max(0, y - heightAt(x, z)) + 12;
+  let up = 0, boost = 0, wake = 0;
+  for (let i = 0; i + 1 < ALONG.length; i++) {
+    const s0 = ALONG[i], s1 = ALONG[i + 1];
+    const slope = clamp((h[i + 1] - h[i]) / (s1 - s0), -1.2, 1.2);
+    up += slope * (Math.atan(s1 / a) - Math.atan(s0 / a));
+    boost -= slope * 0.5 * Math.log((s1 * s1 + a * a) / (s0 * s0 + a * a));
+    if (s0 < 0) {
+      // Le sillage descend d'environ 1 m tous les 5 m derrière la crête.
+      const depth = h[i] + s0 * 0.2 - y;
+      wake = Math.max(wake, clamp(depth / (10 - s0 * 0.05), 0, 1) * clamp(1.3 + s0 / 1600, 0, 1));
+    }
+  }
+  return { up: clamp(0.85 * up / Math.PI, -0.9, 0.9) * U, boost: clamp(1 + 0.85 * boost / Math.PI, 0.3, 1.7), wake };
+}
+
+/**
+ * Air au point (x, y, z) : vent, ascendance (pente, thermiques) et turbulence.
+ * weather.gustiness : rafales, en part du vent moyen.
  */
 export function airAt(x, y, z, t, weather, heightAt, heading = 0) {
   const wind = windVector(weather.windFrom, weather.windSpeed);
+  const U = weather.windSpeed;
   const ground = heightAt(x, z);
   const agl = Math.max(0, y - ground);
+  const { up, boost, wake } = flowOver(x, y, z, wind, heightAt);
   const gradient = 0.55 + 0.45 * clamp(agl / 35, 0, 1);   // le vent faiblit près du sol
-  const D = 90;
-  // La pente est mesurée un peu en amont du vent, là où l'air a commencé à monter.
-  const ux = x - wind.x * 8, uz = z - wind.z * 8;
-  const gx = (heightAt(ux + D, uz) - heightAt(ux - D, uz)) / (2 * D);
-  const gz = (heightAt(ux, uz + D) - heightAt(ux, uz - D)) / (2 * D);
-  const slope = wind.x * gx + wind.z * gz;            // > 0 : au vent, < 0 : sous le vent
-  const ridge = clamp(slope * 1.1, -4, 4) * Math.exp(-agl / 220);
-  const lee = clamp(-slope / 2, 0, 1) * Math.exp(-agl / 300);
   const gust = Math.sin(t * 1.7 + x / 37) * Math.sin(t * 0.9 + z / 53);
+  const gustiness = weather.gustiness ?? 0.15;
   const thermal = thermalLift(x, y, z, ground, weather, wind);
   // Différence d'ascendance entre les deux bouts d'aile (droit moins gauche).
   const rx = Math.cos(heading) * 9, rz = Math.sin(heading) * 9;
   const roll = (thermalLift(x + rx, y, z + rz, ground, weather, wind)
     - thermalLift(x - rx, y, z - rz, ground, weather, wind)) * 5;
-  const turbulence = clamp(lee * 1.4 + (weather.windSpeed > 7 ? 0.15 : 0) + Math.max(0, thermal - 2.5) * 0.12, 0, 1);
+  // Rotor : le vent moyen tombe, parfois s'inverse, et l'air brasse de haut en bas.
+  const rotor = wake * clamp(U * 0.13 + 0.05, 0, 1);
+  const churn = Math.sin(t * 0.8 + x / 45 + y / 30) * Math.sin(t * 0.47 + z / 40);
+  const turbulence = clamp(rotor + (U > 7 ? 0.12 : 0) + Math.max(0, gustiness - 0.3) * U * 0.06
+    + Math.max(0, thermal - 2.5) * 0.12, 0, 1);
+  const carry = gradient * boost * (1 - 0.95 * wake) * (1 + gustiness * gust) + wake * 0.35 * churn;
   return {
-    wx: wind.x * gradient * (1 + 0.15 * gust),
-    wz: wind.z * gradient * (1 + 0.15 * gust),
-    lift: ridge + thermal + gust * (0.15 + turbulence * 1.2),
+    wx: wind.x * carry,
+    wz: wind.z * carry,
+    lift: up * (1 - 0.35 * wake) * (1 + 0.5 * gustiness * gust) + thermal
+      + gust * (0.15 + turbulence * 0.8) + rotor * U * 0.3 * churn,
     turbulence,
     roll,
+    ridge: up,
+    wake,
   };
 }
 

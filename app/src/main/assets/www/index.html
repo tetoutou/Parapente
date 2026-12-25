@@ -24,7 +24,7 @@
   </div>
   <div class="box tr">
     <label>VITESSE SOL</label><b><span id="speed">0</span> <small>km/h</small></b>
-    <label>VENT</label><b><span id="windArrow">↑</span> <span id="wind">0</span> <small>km/h</small></b>
+    <label id="windName">VENT</label><b><span id="windArrow">↑</span> <span id="wind">0</span> <small>km/h</small></b>
     <label id="targetLabel">ATTERRO</label><b id="targetBox"><span id="targetArrow">↑</span> <span id="target">0</span></b>
   </div>
   <div id="message" class="box hidden"></div>
@@ -43,12 +43,12 @@
   <div id="sites"></div>
   <div class="options">
     <label>Force du vent <select id="optWind">
-      <option value="1.5">Calme</option><option value="3.5" selected>Modéré</option><option value="6.5">Fort</option>
+      <option value="live">Réel (en direct)</option><option value="1.5">Calme</option><option value="3.5" selected>Modéré</option><option value="6.5">Fort</option>
     </select></label>
     <label>Thermiques <select id="optThermal">
       <option value="0">Aucun</option><option value="2">Doux</option><option value="3.2" selected>Moyens</option><option value="5">Forts</option>
     </select></label>
-    <label>Direction <select id="optDir">
+    <label id="dirLabel">Direction <select id="optDir">
       <option value="">face à la pente</option><option value="0">nord</option><option value="45">nord-est</option><option value="90">est</option><option value="135">sud-est</option><option value="180">sud</option><option value="225">sud-ouest</option><option value="270">ouest</option><option value="315">nord-ouest</option>
     </select></label>
     <label>Départ <select id="optStart">
@@ -57,8 +57,10 @@
     <label id="tiltLabel"><input type="checkbox" id="optTilt" checked> Sellette en penchant le téléphone</label>
     <label><input type="checkbox" id="optSound" checked> Son</label>
   </div>
+  <div id="live" class="hidden"><select id="optStation"></select><p id="liveInfo"></p>
+    <small>Vent © contributeurs <a href="https://openwindmap.org">openwindmap.org</a> · prévision <a href="https://api.met.no">MET Norway</a></small></div>
   <button id="fly" class="primary">DÉCOLLER ▶</button>
-  <p class="help">Freins : la hauteur de ton doigt, à gauche ou à droite, c'est la hauteur de ta main. Sellette : penche le téléphone comme un volant, ou glisse le curseur du bas.</p>
+  <p class="help" id="help">Freins : la hauteur de ton doigt, à gauche ou à droite, c'est la hauteur de ta main. Sellette : penche le téléphone comme un volant, ou glisse le curseur du bas.</p>
 </div>
 
 <div id="picker" class="hidden">
@@ -73,7 +75,7 @@
 <div id="paused" class="panel hidden"><h2>Pause</h2><button id="resume" class="primary">Reprendre</button><button class="toMenu">Menu</button></div>
 <div id="result" class="panel hidden"><h2 id="resultTitle"></h2><p id="resultText"></p><p id="resultStats"></p><button id="again" class="primary">Recommencer</button><button class="toMenu">Menu</button></div>
 
-<div id="credits"><span id="photoCredit">Photos © IGN</span> · Relief : Terrain Tiles (Mapzen, données SRTM, EU-DEM et autres)</div>
+<div id="credits"><span id="windCredit"></span><span id="photoCredit">Photos © IGN</span> · Relief : Terrain Tiles (Mapzen, données SRTM, EU-DEM et autres)</div>
 <script type="module" src="game.js"></script>
 </body>
 </html>

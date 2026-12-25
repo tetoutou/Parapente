@@ -5,6 +5,7 @@ import { createGlider } from './glider.js';
 import { SITES } from './sites.js';
 import { photosFor } from './imagery.js';
 import { PickMap } from './map.js';
+import { realWinds, refresh, compassPoint } from './wind.js';
 
 const $ = id => document.getElementById(id);
 const show = (id, on) => $(id).classList.toggle('hidden', !on);
@@ -194,9 +195,92 @@ let state = 'menu', cameraMode = 0, stats = null, session = 0;
 const camDir = new THREE.Vector3();
 const height = (x, z) => terrain.heightAt(x, z);
 
+// ---------- Vent réel ----------
+let winds = [], windsFor = null, slopeHere = null;
+const isLive = () => $('optWind').value === 'live';
+const chosenWind = () => winds.find(w => String(w.id) === $('optStation').value) ?? null;
+const kmh = v => Math.round(v * 3.6);
+const windText = w => `${kmh(w.speed)} km/h ${compassPoint(w.from)}${w.id === 'model' ? '' : `, rafales ${kmh(w.gust)}`}`;
+
+function describeWind() {
+  const w = chosenWind();
+  if (!w) return;
+  let advice = 'Conditions volables.', warn = true;
+  const off = slopeHere && slopeHere.slope > 0.12
+    ? Math.abs(((w.from - slopeHere.downhill) % 360 + 540) % 360 - 180) : 0;
+  if (w.speed > 9.5) advice = 'Beaucoup trop fort : en vrai, personne ne vole. Dans le jeu, tu reculeras.';
+  else if (w.speed > 7 || w.gust > 9.5) advice = 'Trop fort ou trop rafaleux : en vrai, on resterait au sol.';
+  else if (off > 100 && w.speed > 1) advice = 'Vent de dos au décollage : choisis plutôt le départ treuillé.';
+  else if (off > 55 && w.speed > 2) advice = 'Vent de travers au décollage.';
+  else warn = false;
+  $('liveInfo').textContent = `${windText(w)} · ${advice}`;
+  $('liveInfo').classList.toggle('warn', warn);
+}
+
+async function loadWinds() {
+  const live = isLive(), mine = site;
+  show('live', live); show('dirLabel', !live); show('help', !live);
+  if (!live) return;
+  if (windsFor === mine && winds.length && Date.now() - winds.at < 120000) return;
+  winds = []; windsFor = mine;
+  $('optStation').replaceChildren(); show('optStation', false);
+  $('liveInfo').classList.remove('warn');
+  $('liveInfo').textContent = 'Lecture des balises…';
+  const probe = new Terrain(new THREE.Group(), ...mine.takeoff);
+  const altitude = async (lat, lon) => {
+    const p = probe.local(lat, lon);
+    await probe.prime(p.x, p.z, 1);
+    return probe.heightAt(p.x, p.z);
+  };
+  const loading = realWinds(...mine.takeoff, altitude);
+  windsLoading = loading.catch(() => {});
+  const list = await loading;
+  await probe.prime(0, 0, 150);
+  if (windsFor !== mine) return;
+  slopeHere = probe.slopeAt(0, 0);
+  winds = list; winds.at = Date.now();
+  if (!list.length) { $('liveInfo').textContent = 'Vent réel indisponible : vérifie la connexion.'; return; }
+  for (const w of list) {
+    const o = document.createElement('option');
+    o.value = w.id;
+    o.textContent = w.id === 'model' ? `Prévision météo ici · ${windText(w)}`
+      : `${w.name} · à ${w.km.toFixed(1)} km, ${Math.round(w.alt)} m · ${windText(w)} · il y a ${w.age} min`;
+    $('optStation').append(o);
+  }
+  show('optStation', true);
+  describeWind();
+}
+let windsLoading = null;
+$('optWind').onchange = () => {
+  try { localStorage.setItem('wind', $('optWind').value); } catch { /* stockage refusé */ }
+  loadWinds();
+};
+$('optStation').onchange = describeWind;
+try {
+  const saved = localStorage.getItem('wind');
+  if (saved && [...$('optWind').options].some(o => o.value === saved)) $('optWind').value = saved;
+} catch { /* stockage refusé */ }
+
+// En vol, la balise est relue régulièrement et le vent glisse vers la nouvelle mesure.
+let nextRefresh = 0;
+function followLiveWind(dt) {
+  const live = weather.live;
+  if (!live) return;
+  const k = 1 - Math.exp(-dt / 12);
+  weather.windSpeed += (live.speed - weather.windSpeed) * k;
+  weather.windFrom = (weather.windFrom + (((live.from - weather.windFrom) % 360 + 540) % 360 - 180) * k + 360) % 360;
+  weather.gustiness += (gustinessOf(live) - weather.gustiness) * k;
+  if (live.id === 'model' || performance.now() < nextRefresh) return;
+  nextRefresh = performance.now() + 120000;
+  const mine = weather;
+  refresh(live.id).then(w => { if (w && weather === mine) weather.live = { ...live, ...w }; });
+}
+const gustinessOf = w => Math.min(0.8, Math.max(0.1, (w.gust - w.speed) / Math.max(w.speed, 1)));
+
 function choose(s) {
   site = s;
   [...$('sites').children].forEach(c => c.classList.toggle('on', c.dataset.id === s.id));
+  loadWinds();
 }
 SITES.forEach(s => {
   const b = document.createElement('button');
@@ -315,7 +399,22 @@ async function start() {
 
   // Face à la pente s'il y en a une, sinon face au vent.
   const { slope, downhill } = height(0, 0) ? terrain.slopeAt(0, 0) : { slope: 0, downhill: 270 };
-  const windFrom = $('optDir').value ? +$('optDir').value : site.windFrom ?? downhill;
+  let live = null;
+  if (isLive()) {
+    loadWinds();
+    await windsLoading;
+    if (mine !== session) return;
+    live = chosenWind() ?? winds[0];
+    if (!live) {
+      $('loadingText').textContent = 'Vent réel indisponible. Reviens au menu et choisis un vent réglé à la main.';
+      return;
+    }
+  }
+  nextRefresh = performance.now() + 120000;
+  $('windCredit').textContent = !live ? '' : live.id === 'model' ? 'Vent : prévision MET Norway · '
+    : `Vent réel : ${live.name} © contributeurs openwindmap.org · `;
+  $('windName').textContent = live ? 'VENT RÉEL' : 'VENT';
+  const windFrom = live ? live.from : $('optDir').value ? +$('optDir').value : site.windFrom ?? downhill;
   const heading = (slope > 0.1 ? downhill : windFrom) * Math.PI / 180;
   const dir = headingVector(heading);
   const x = 0, z = 0;
@@ -325,7 +424,7 @@ async function start() {
 
   const ground = height(x, z);
   weather = {
-    windFrom, windSpeed: +$('optWind').value, thermal: +$('optThermal').value,
+    live, windFrom, windSpeed: live ? live.speed : +$('optWind').value, gustiness: live ? gustinessOf(live) : 0.15, thermal: +$('optThermal').value,
     ceiling: Math.max(ground + 900, 1200), seed: (Math.random() * 1000) | 0,
   };
   const onFoot = $('optStart').value === 'foot';
@@ -392,7 +491,7 @@ const LAUNCH_HELP = () => launch.failed ? 'La voile t\'a dépassé : un peu de f
     : launch.wing > 0.05 ? 'La voile monte : continue'
       : 'Oriente-toi avec la sellette, puis maintiens GONFLER';
 
-let messageText = '';
+let messageText = '', soaring = 0;
 function hud(air, agl) {
   show('go', !!launch);
   if (launch) $('go').textContent = launch.up ? 'COURIR' : 'GONFLER';
@@ -401,7 +500,8 @@ function hud(air, agl) {
   $('vario').textContent = (pilot.vy > 0 ? '+' : '') + pilot.vy.toFixed(1);
   $('varioBox').style.color = pilot.vy > 0.1 ? '#5dff8f' : pilot.vy < -2.5 ? '#ff6b5d' : '#fff';
   $('speed').textContent = Math.round(Math.hypot(pilot.vx, pilot.vz) * 3.6);
-  $('wind').textContent = Math.round(weather.windSpeed * 3.6);
+  $('wind').textContent = Math.round(Math.hypot(air.wx, air.wz) * 3.6);
+  soaring = !launch && air.ridge > 0.9 && pilot.vy > -0.3 ? Math.min(3, soaring + 0.02) : Math.max(0, soaring - 0.02);
   $('distance').textContent = (stats.distance / 1000).toFixed(2);
   $('roll').textContent = Math.round(pilot.bank * 180 / Math.PI);
   $('pitch').textContent = Math.round(pilot.pitch * 180 / Math.PI);
@@ -431,7 +531,9 @@ function hud(air, agl) {
     : low > 0.7 && agl > 5 ? 'Vitesse très basse : risque de décrochage'
     : sinceLift < 4 ? 'Tu voles ! Bras hauts pour prendre de la vitesse'
     : agl < 25 ? 'Prépare l\'arrondi'
-    : air.turbulence > 0.5 ? 'Turbulences : tu es sous le vent'
+    : air.wake > 0.35 && air.turbulence > 0.25 ? 'SOUS LE VENT : rotor, éloigne-toi du relief'
+    : air.turbulence > 0.5 ? 'Turbulences'
+    : soaring > 1 ? 'Soaring : le vent de pente te porte'
     : '';
   if (text !== messageText) {
     messageText = text;
@@ -489,6 +591,7 @@ function frame(now) {
     if (done) begin();
   }
   if (state === 'flying') {
+    followLiveWind(dt);
     const air = airAt(pilot.x, pilot.y, pilot.z, pilot.t, weather, height, pilot.heading);
     const c = controls();
     const px = pilot.x, pz = pilot.z;

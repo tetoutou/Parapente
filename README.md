@@ -7,11 +7,13 @@ Simulateur de parapente pour Android, sur le relief et les photos aériennes de 
 *Capture du prototype dans un navigateur. Intentions visuelles :
 [vol](docs/maquette-vol.jpg) et [choix du site](docs/maquette-sites.jpg) (maquettes).*
 
-## État : prototype (0.5)
+## État : prototype (0.6)
 
 - Décollage de n'importe où dans le monde, choisi sur une carte ou par une recherche
 - Décollage à pied (gonflage, temporisation, course) ou treuillé
 - Sellette, en penchant le téléphone ou au curseur
+- Vent réel en direct : vitesse, direction et rafales de la balise la plus représentative, ou prévision météo à défaut
+- Écoulement de l'air autour du relief : ascendance de pente, accélération sur les crêtes, rotors sous le vent
 - 5 sites prêts : Col de la Forclaz, Saint-Hilaire-du-Touvet, Puy de Dôme, Dune du Pilat, Millau
 - Freins gauche et droit, accélérateur, oreilles, arrondi, parachute de secours
 - Décrochage, vrille, spirale engagée, abattée, fermetures latérales et frontales
@@ -29,7 +31,7 @@ Les positions des décollages et atterrissages sont approximatives.
 
 ## Installer
 
-**[Télécharger parapente-0.5.apk](https://github.com/tetoutou/Parapente/raw/main/apk/parapente-0.5.apk)**
+**[Télécharger parapente-0.6.apk](https://github.com/tetoutou/Parapente/raw/main/apk/parapente-0.6.apk)**
 
 Autre possibilité, pour la toute dernière version :
 Onglet **Actions** du dépôt → dernier lancement « APK » → `parapente-apk`, à décompresser,
@@ -76,6 +78,8 @@ La première proposition envisageait Unity ; ce choix permet un prototype léger
 | Photos, États-Unis | [USGS National Map](https://www.usgs.gov/programs/national-geospatial-program/national-map) | Domaine public |
 | Photos, reste du monde (10 m) | [Sentinel-2 cloudless 2016](https://s2maps.eu/) par EOX | CC BY 4.0, données Copernicus Sentinel modifiées 2016 |
 | Fond de carte hors de France | [EOX::Maps](https://maps.eox.at/) | Données © OpenStreetMap ; conditions d'usage du service à vérifier avant toute diffusion commerciale |
+| Vent réel, balises | [OpenWindMap](https://openwindmap.org) | Community License : mention et lien visibles ; toute autre source de vent ajoutée doit être ouverte |
+| Vent réel, prévision | [MET Norway](https://api.met.no/) | CC BY 4.0 |
 | Recherche de lieux | [Nominatim](https://nominatim.org/) | © OpenStreetMap, ODbL, une requête à la fois |
 | Relief | [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) (Mapzen) | [Attributions des sources](https://github.com/tilezen/joerd/blob/master/docs/attribution.md) |
 | Moteur 3D | [three.js](https://threejs.org/) | MIT |

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createPilot, step, airAt, windVector, thermalInCell, thermalLift, judgeLanding, createLaunch, stepLaunch } from '../app/src/main/assets/www/flight.js';
+import { reading, realWinds } from '../app/src/main/assets/www/wind.js';
+import { createPilot, step, airAt, windVector, thermalInCell, thermalLift, judgeLanding, createLaunch, stepLaunch, flowOver, headingVector } from '../app/src/main/assets/www/flight.js';
 
 const calm = { wx: 0, wz: 0, lift: 0, turbulence: 0 };
 const fly = (p, input, seconds, air = calm) => {
@@ -176,4 +177,102 @@ test('à inclinaison égale, la sellette fait perdre moins que le frein', () => 
   assert.ok(Math.abs(seat.bank - 0.4) < 0.02);
   assert.ok(seat.heading !== 0 && -seat.vy < 1.35, `vy=${seat.vy}`);
   assert.ok(-seat.vy < -brake.vy - 0.2, `sellette ${seat.vy}, frein ${brake.vy}`);
+});
+
+// Crête de 200 m, longue, face à l'ouest.
+const crest = x => 200 * Math.exp(-((x / 250) ** 2));
+const west = speed => ({ windFrom: 270, windSpeed: speed, thermal: 0, ceiling: 3000, seed: 1 });
+
+test('écoulement : le vent accélère sur la crête, l\'effet faiblit avec la hauteur', () => {
+  const at = (x, agl) => flowOver(x, crest(x) + agl, 0, { x: 7, z: 0 }, crest);
+  assert.ok(at(0, 20).boost > 1.2);
+  assert.ok(at(-150, 50).up > 1.5 && at(-150, 50).up > at(-150, 400).up * 2);
+  assert.ok(at(-1500, 50).up < 0.4);
+  const flat = flowOver(0, 50, 0, { x: 7, z: 0 }, () => 0);
+  assert.deepEqual([flat.up, flat.boost, flat.wake].map(v => Math.abs(v)), [0, 1, 0]);
+});
+
+test('sous le vent : rotor derrière la crête même au-dessus du plat, calme au-dessus et très loin', () => {
+  const wake = (x, agl) => flowOver(x, crest(x) + agl, 0, { x: 7, z: 0 }, crest).wake;
+  assert.ok(wake(350, 30) > 0.7 && wake(600, 20) > 0.3);
+  assert.equal(wake(350, 250), 0);
+  assert.equal(wake(-200, 20), 0);
+  assert.equal(wake(3000, 20), 0);
+});
+
+test('une pente douce n\'a pas de rotor', () => {
+  const gentle = x => 60 * Math.exp(-((x / 500) ** 2));
+  assert.equal(flowOver(300, gentle(300) + 10, 0, { x: 7, z: 0 }, gentle).wake, 0);
+});
+
+// Allers-retours le long de la crête en gardant une dérive qui compense le vent.
+function soar(speed, x, seconds) {
+  const p = createPilot(x, crest(x) + 40, 0, 0), w = west(speed);
+  let low = Infinity, shut = 0;
+  for (let i = 0; i < seconds * 60; i++) {
+    const air = airAt(p.x, p.y, p.z, p.t, w, crest, p.heading);
+    const crab = Math.asin(Math.max(-0.95, Math.min(0.95, air.wx / 10.5 + (p.x - x) / 200)));
+    const wanted = -crab;
+    const err = Math.atan2(Math.sin(wanted - p.heading), Math.cos(wanted - p.heading));
+    step(p, { shift: Math.max(-1, Math.min(1, err * 2)) }, air, 1 / 60, () => shut++ && 1);
+    low = Math.min(low, p.y - crest(p.x));
+    if (low < 0) break;
+  }
+  return { gain: p.y - crest(x) - 40, low, p };
+}
+
+test('soaring : on tient et on monte par vent soutenu, on descend par vent faible', () => {
+  const strong = soar(7, -130, 120), weak = soar(1.5, -130, 60);
+  assert.ok(strong.low > 10 && strong.gain > 30, `gain ${strong.gain}`);
+  assert.ok(strong.p.y < 200 + 400, 'plafonne au-dessus de la crête');
+  assert.ok(weak.gain < -20, `gain ${weak.gain}`);
+});
+
+test('sous le vent : on descend bien plus vite que dans l\'air calme', () => {
+  const lee = soar(7, 250, 12);
+  assert.ok(lee.gain / Math.max(1, lee.p.t) < -2, `${lee.gain} m en ${lee.p.t} s`);
+});
+
+test('entrer face au vent dans un vent plus fort fait monter et cabre ; l\'inverse fait plonger', () => {
+  const go = wz => {
+    const p = fly(createPilot(0, 1000, 0, 0), {}, 15);
+    let peak = p.pitch, vy = p.vy;
+    for (let i = 0; i < 90; i++) {
+      step(p, {}, { ...calm, wz: wz * Math.min(1, i / 30) }, 1 / 60, () => 1);
+      if (Math.abs(p.pitch) > Math.abs(peak)) peak = p.pitch;
+      if (Math.abs(p.vy + 1.1) > Math.abs(vy + 1.1)) vy = p.vy;
+    }
+    return { peak, vy };
+  };
+  const gain = go(3), loss = go(-3);
+  assert.ok(gain.vy > -0.6 && gain.peak > 0.03);
+  assert.ok(loss.vy < -1.6 && loss.peak < -0.03);
+});
+
+test('vent réel : lecture d\'une balise, rejet des mesures éteintes ou anciennes', () => {
+  const now = Date.parse('2026-06-01T12:00:00Z');
+  const s = (date, state = 'on') => ({ id: 7, meta: { name: 'Déco ' }, location: { latitude: 45, longitude: 6 },
+    measurements: { date, wind_heading: 270, wind_speed_avg: 18, wind_speed_max: 27 }, status: { state } });
+  const r = reading(s('2026-06-01T11:50:00Z'), now);
+  assert.deepEqual([r.name, r.from, r.speed, r.gust, r.age], ['Déco', 270, 5, 7.5, 10]);
+  assert.equal(reading(s('2026-06-01T09:00:00Z'), now), null);
+  assert.equal(reading(s('2026-06-01T11:50:00Z', 'off'), now), null);
+});
+
+test('vent réel : la balise à la bonne altitude passe avant celle de la vallée, la prévision en dernier', async t => {
+  const date = new Date().toISOString();
+  const s = (id, latitude) => ({ id, meta: { name: `b${id}` }, location: { latitude, longitude: 6 },
+    measurements: { date, wind_heading: 0, wind_speed_avg: 10, wind_speed_max: 12 }, status: { state: 'on' } });
+  t.mock.method(globalThis, 'fetch', async url => ({ ok: true, json: async () => url.startsWith('wind')
+    ? { data: [s(1, 45.02), s(2, 45.05), s(3, 47)] }
+    : { properties: { timeseries: [{ time: date, data: { instant: { details: { wind_from_direction: 90, wind_speed: 2 } } } }] } } }));
+  const list = await realWinds(45, 6, async lat => (lat === 45.02 ? 400 : 1300));
+  assert.deepEqual(list.map(b => b.id), [2, 1, 'model']);
+});
+
+test('vent modéré : le décollage réussit du premier coup sans toucher aux freins', () => {
+  for (const wind of [1.5, 2.5, 3.5]) {
+    const r = run({ go: true }, headwind(wind), 0.2, 8);
+    assert.ok(r.flew, `vent ${wind}`);
+  }
 });

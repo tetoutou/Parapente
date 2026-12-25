@@ -61,3 +61,9 @@ button.primary, button.on { background: #ff7a1a; border-color: #ff7a1a; font-wei
 #pickInfo { z-index: 6; bottom: 12px; left: 50%; transform: translateX(-50%); background: rgba(10,18,30,.88); font-size: 13px; pointer-events: auto; display: flex; gap: 12px; align-items: center; width: max-content; max-width: 92vw; }
 #pickInfo button { flex: none; }
 .mapCredits { position: absolute; z-index: 6; right: 6px; bottom: 2px; font-size: 8px; color: #000; background: rgba(255,255,255,.6); padding: 0 4px; }
+#live { font-size: 12px; margin: 6px 0; }
+#live select { font-size: 12px; padding: 6px 8px; max-width: 100%; }
+#live p { margin: 5px 0 2px; }
+#live p.warn { color: #ffc46b; }
+#live small { opacity: .65; font-size: 9px; }
+#live a { color: inherit; }

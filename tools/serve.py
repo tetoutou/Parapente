@@ -11,12 +11,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent / "app/src/main/assets/www"
 TILES = json.loads((ROOT / "tiles.json").read_text())
 SEARCH = "https://nominatim.openstreetmap.org/search?format=json&limit=1&accept-language=fr&"
+WIND = "https://api.openwindmap.org/v1/live-with-meta/"
+METEO = "https://api.met.no/weatherapi/locationforecast/2.0/compact?"
 CACHE = Path(tempfile.gettempdir()) / "parapente-tiles"
 CACHE.mkdir(exist_ok=True)
 
 
 def fetch(url):
-    request = urllib.request.Request(url, headers={"User-Agent": "parapente-game/0.5"})
+    request = urllib.request.Request(url, headers={"User-Agent": "parapente-game/0.6"})
     with urllib.request.urlopen(request, timeout=20) as r:
         return r.read()
 
@@ -35,6 +37,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         try:
             if path == "/search":
                 data = fetch(SEARCH + query)
+            elif path == "/wind":
+                data = fetch(WIND + query.removeprefix("id="))
+            elif path == "/meteo":
+                data = fetch(METEO + query.replace("alt=", "altitude="))
             elif len(parts) == 4 and parts[0] in TILES and all(p.isdigit() for p in parts[1:]):
                 cached = CACHE / "_".join(parts)
                 if cached.exists():
