@@ -5,6 +5,7 @@ import { createGlider } from './glider.js';
 import { SITES } from './sites.js';
 import { photosFor } from './imagery.js';
 import { PickMap } from './map.js';
+import { Calibration, STEPS, readSimulator, recentre, complete } from './simu.js';
 import { realWinds, refresh, compassPoint } from './wind.js';
 
 const $ = id => document.getElementById(id);
@@ -154,7 +155,9 @@ function updateHands(dt) {
 
 /** Gâchettes : freins. Stick gauche : sellette. A : courir, B : accélérateur, X : oreilles, Y : vue. */
 function readPad() {
-  pad = [...(navigator.getGamepads?.() ?? [])].find(g => g?.connected && g.mapping === 'standard') ?? null;
+  const all = [...(navigator.getGamepads?.() ?? [])].filter(g => g?.connected);
+  readSimu(all);
+  pad = all.find(g => g.mapping === 'standard' && g.id !== simu?.id) ?? null;
   const now = pad ? pad.buttons.map(b => b.pressed) : [];
   const hit = i => now[i] && !padButtons[i];
   if (hit(9)) togglePause();
@@ -165,6 +168,78 @@ function readPad() {
   }
   padButtons = now;
 }
+
+// ---------- Simulateur ----------
+let simu = null, simuNow = null, simuAxes = null, calibration = null, simuLast = 0;
+try { simu = JSON.parse(localStorage.getItem('simu')); } catch { /* aucun réglage */ }
+if (!complete(simu)) simu = null;
+const saveSimu = () => { try { localStorage.setItem('simu', JSON.stringify(simu)); } catch { /* stockage refusé */ } };
+
+function readSimu(all) {
+  const device = all.find(g => g.id === (calibration?.result.id ?? simu?.id));
+  const values = g => [[...g.axes], g.buttons.map(b => b.pressed)];
+  const now = performance.now(), dt = Math.min(0.1, (now - simuLast) / 1000);
+  simuLast = now;
+  if (state === 'simu') { showSimu(all, device, values, dt); return; }
+  const before = simuNow;
+  simuNow = null; simuAxes = null;
+  if (!simu || !device) return;
+  simuAxes = values(device)[0];
+  simuNow = readSimulator(simu, ...values(device));
+  if (!before) return;                   // tout juste branché, ou sortie du réglage
+  const hit = k => simuNow[k] && !before[k];
+  if (state === 'flying') { if (hit('view')) $('camera').click(); if (hit('reserve')) $('reserve').click(); }
+  else if (hit('go')) {
+    if (state === 'menu' || state === 'result') start();
+    else if (state === 'paused') togglePause();
+  }
+}
+
+function showSimu(all, device, values, dt) {
+  simuNow = null;
+  if (calibration) {
+    const held = device ? calibration.feed(...values(device), dt) : 0;
+    if (calibration.done) {
+      simu = calibration.result; calibration = null; saveSimu();
+    } else {
+      const { step } = calibration;
+      $('simuText').textContent = !device ? 'Boîtier débranché : rebranche-le, puis appuie sur un bouton.'
+        : calibration.warning || (calibration.releasing ? 'Bien ! Relâche et reviens au milieu.' : step.text);
+      $('simuStep').textContent = `Étape ${calibration.index + 1} sur ${STEPS.length}${step.optional ? ' · facultative' : ''}`;
+      $('simuHeld').style.width = `${held * 100}%`;
+      show('simuSkip', !!step.optional);
+    }
+  }
+  show('simuProgress', !!calibration);
+  show('simuLive', !calibration && !!simu);
+  show('simuForget', !calibration && !!simu);
+  show('simuStart', !calibration);
+  if (calibration) return;
+  show('simuSkip', false);
+  const found = device ?? all[0];
+  $('simuStart').disabled = !found;
+  $('simuStart').textContent = simu ? 'Refaire le réglage' : 'Commencer le réglage';
+  $('simuText').textContent = !found ? 'Branche le boîtier en USB, puis appuie sur un de ses boutons.'
+    : !simu ? `Boîtier trouvé : ${found.id.replace(/\s*\(.*/, '')}. Le réglage prend une minute.`
+    : !device ? 'Ton boîtier réglé n\'est pas branché. Un autre appareil est présent : tu peux refaire le réglage.'
+    : 'Tout est prêt. Essaie tes commandes :';
+  if (!simu) return;
+  const c = device ? readSimulator(simu, ...values(device)) : { left: 0, right: 0, accel: 0, shift: 0 };
+  for (const [id, v] of [['simuL', c.left], ['simuR', c.right], ['simuA', c.accel]]) $(id).style.width = `${v * 100}%`;
+  $('simuS').style.left = `${50 + c.shift * 46}%`;
+  $('simuB').textContent = [c.go && 'GONFLER', c.view && 'VUE', c.reserve && 'SECOURS'].filter(Boolean).join(' · ') || '–';
+}
+$('simuOpen').onclick = () => screen('simu');
+$('simuBack').onclick = () => { calibration = null; screen('menu'); };
+$('simuSkip').onclick = () => calibration?.skip();
+$('simuForget').onclick = () => { simu = null; try { localStorage.removeItem('simu'); } catch { /* stockage refusé */ } };
+$('simuStart').onclick = () => {
+  const all = [...navigator.getGamepads()].filter(g => g?.connected);
+  const device = all.find(g => g.id === simu?.id) ?? all.find(g => g.mapping !== 'standard') ?? all[0];
+  if (device) calibration = new Calibration(device.id);
+};
+SHORTCUTS.c = () => { if (simu && simuAxes) { recentre(simu, simuAxes); saveSimu(); } };
+
 const padShift = () => {
   const x = pad?.axes[0] ?? 0;
   return Math.abs(x) < 0.12 ? 0 : Math.sign(x) * (Math.abs(x) - 0.12) / 0.88;
@@ -190,17 +265,18 @@ function weightShift() {
   if (keys.has('d')) return 1;
   if (input.shift !== null) return input.shift;
   if (padShift()) return padShift();
+  if (simuNow) return simuNow.shift;
   if (!window.Native || !$('optTilt').checked) return 0;
   const angle = window.Native.tilt();             // radians, positif vers la droite
   const beyond = Math.max(0, Math.abs(angle) - 0.05);
   return Math.sign(angle) * Math.min(1, beyond / 0.4);
 }
 const controls = () => ({
-  left: Math.max(input.left, hand.left, pad?.buttons[6]?.value ?? 0),
-  right: Math.max(input.right, hand.right, pad?.buttons[7]?.value ?? 0),
-  accel: Math.max(input.accel, hand.accel, pad?.buttons[1]?.value ?? 0),
+  left: Math.max(input.left, hand.left, pad?.buttons[6]?.value ?? 0, simuNow?.left ?? 0),
+  right: Math.max(input.right, hand.right, pad?.buttons[7]?.value ?? 0, simuNow?.right ?? 0),
+  accel: Math.max(input.accel, hand.accel, pad?.buttons[1]?.value ?? 0, simuNow?.accel ?? 0),
   ears: input.ears,
-  go: input.go || keys.has(' ') || !!pad?.buttons[0]?.pressed,
+  go: input.go || keys.has(' ') || !!pad?.buttons[0]?.pressed || !!simuNow?.go,
   shift: weightShift(),
 });
 
@@ -431,7 +507,7 @@ $('pickOk').onclick = () => {
 function screen(name) {
   state = name;
   document.activeElement?.blur();     // sinon la barre d'espace rejouerait le dernier bouton
-  for (const id of ['menu', 'picker', 'loading', 'paused', 'result']) show(id, id === name);
+  for (const id of ['menu', 'picker', 'simu', 'loading', 'paused', 'result']) show(id, id === name);
   show('hud', name === 'flying' || name === 'paused');
   if (name !== 'flying') { input.left = input.right = 0; input.shift = null; input.go = false; audio?.ctx.suspend(); }
   else audio?.ctx.resume();
@@ -439,7 +515,7 @@ function screen(name) {
 
 // Sur ordinateur : relief et photos fins plus loin.
 const detail = () => (DESKTOP && $('optQuality').value === 'high' ? 1.9 : 1.3);
-show('qualityLabel', DESKTOP); show('keysHelp', DESKTOP);
+show('qualityLabel', DESKTOP); show('simuOpen', DESKTOP); show('keysHelp', DESKTOP);
 $('full').onclick = fullscreen;
 if (DESKTOP) {
   $('touchHelp').textContent = '';
@@ -518,6 +594,7 @@ async function start() {
 }
 
 function begin() {
+  if (simuNow) cameraMode = 1;          // en sellette, on voit par les yeux du pilote
   glider.visible = true;
   screen('flying');
 }
@@ -749,6 +826,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && sta
 // Bouton retour d'Android : renvoie false quand l'application peut se fermer.
 window.onBack = () => {
   if (state === 'menu') return false;
+  if (state === 'simu') { $('simuBack').click(); return true; }
   if (state === 'picker') { screen('menu'); return true; }
   if (state === 'flying') screen('paused'); else menu();
   return true;

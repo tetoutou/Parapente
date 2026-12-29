@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 620" font-family="Arial, sans-serif" font-size="15">
+<rect width="1000" height="620" fill="#fff"/>
+<text x="30" y="32" font-size="20" font-weight="bold">Vue de face</text>
+<rect x="60" y="60" width="420" height="26" fill="#777"/><text x="270" y="78" text-anchor="middle" fill="#fff">Portique ou poutre prévus pour suspendre une personne</text>
+<g stroke="#224" stroke-width="7"><path d="M205 86V330"/><path d="M335 86V330"/></g>
+<circle cx="205" cy="336" r="9" fill="none" stroke="#c60" stroke-width="5"/><circle cx="335" cy="336" r="9" fill="none" stroke="#c60" stroke-width="5"/>
+<path d="M205 346L195 480H345L335 346" fill="none" stroke="#224" stroke-width="7"/>
+<rect x="190" y="478" width="160" height="16" rx="6" fill="#224"/><rect x="235" y="496" width="70" height="22" rx="4" fill="#1f7a8c"/>
+<text x="270" y="540" text-anchor="middle">Boîtier sous le plateau, au milieu, flèche X vers l'avant</text>
+<path d="M205 372H335" stroke="#888" stroke-dasharray="5 4"/><text x="350" y="376" font-size="13">écart de ta ventrale</text>
+<circle cx="270" cy="290" r="26" fill="#e9c9a8"/><path d="M270 316V470" stroke="#58a" stroke-width="44" stroke-linecap="round"/>
+<g stroke="#58a" stroke-width="13" stroke-linecap="round" fill="none"><path d="M255 335L165 300L150 220"/><path d="M285 335L375 300L390 220"/></g>
+<g fill="none" stroke="#c22" stroke-width="3"><path d="M150 215V110H110"/><path d="M390 215V110H430"/></g>
+<g fill="#ff7a1a"><rect x="138" y="205" width="24" height="16" rx="5"/><rect x="378" y="205" width="24" height="16" rx="5"/></g>
+<g fill="#fff" stroke="#333" stroke-width="3"><circle cx="150" cy="112" r="10"/><circle cx="390" cy="112" r="10"/></g>
+<text x="56" y="140" font-size="13">vers levier</text><text x="420" y="140" font-size="13">vers levier</text><text x="80" y="250" font-size="13">poignée</text>
+<path d="M30 590H510" stroke="#777" stroke-width="4"/><text x="40" y="580" font-size="13">Les pieds doivent toujours pouvoir toucher le sol.</text>
+<path d="M530 40V590" stroke="#ccc"/>
+<text x="560" y="32" font-size="20" font-weight="bold">Un levier de frein (il en faut deux)</text>
+<rect x="600" y="215" width="85" height="170" fill="#ecdcc4" stroke="#b98"/><rect x="600" y="70" width="24" height="430" fill="#b98" />
+<g stroke="#c89" stroke-width="20" stroke-linecap="round"><path d="M612 300L786 126" stroke="#b7894f"/><path d="M612 300L786 474" stroke="#b7894f" opacity=".3"/></g>
+<circle cx="612" cy="300" r="17" fill="#ccc" stroke="#333" stroke-width="3"/><circle cx="612" cy="300" r="6" fill="#333"/>
+<path d="M786 126A246 246 0 0 1 786 474" fill="none" stroke="#888" stroke-dasharray="6 5" stroke-width="2"/><text x="866" y="265" font-size="14">90°</text>
+<path d="M786 126V560" stroke="#c22" stroke-width="3"/><rect x="774" y="560" width="24" height="16" rx="5" fill="#ff7a1a"/><text x="806" y="545" font-size="14">cordelette, puis</text><text x="806" y="563" font-size="14">poulie et poignée</text>
+<path d="M699 213L624 90" stroke="#283" stroke-width="5" stroke-dasharray="9 4"/><text x="640" y="88" font-size="14">sandow de rappel</text>
+<text x="800" y="120" font-size="14">levier 35 cm</text><text x="800" y="138" font-size="14">= 50 cm de course</text>
+<path d="M632 300L786 326" stroke="#333"/><text x="790" y="330" font-size="14">axe M8 dans deux</text><text x="790" y="348" font-size="14">roulements, potentiomètre</text><text x="790" y="366" font-size="14">au bout de l'axe</text>
+<circle cx="657" cy="233" r="8" fill="#333"/><circle cx="657" cy="367" r="8" fill="#333"/><path d="M657 378V470" stroke="#333"/><text x="632" y="488" font-size="14">2 butées solides</text>
+</svg>

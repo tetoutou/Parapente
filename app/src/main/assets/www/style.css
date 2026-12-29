@@ -75,3 +75,9 @@ kbd { font: inherit; font-weight: 700; padding: 1px 6px; border-radius: 5px; bac
 .desktop button:hover { filter: brightness(1.25); }
 @media (min-height: 700px) { .desktop .panel, .desktop #hud { zoom: 1.35; } .desktop #credits { font-size: 11px; } }
 @media (min-height: 1300px) { .desktop .panel, .desktop #hud { zoom: 1.9; } }
+#simuText { font-size: 18px; margin: 10px 0; }
+#simuLive { display: grid; grid-template-columns: auto 1fr; gap: 8px 14px; align-items: center; text-align: left; margin: 12px 0; font-size: 13px; }
+.gauge { position: relative; height: 16px; border-radius: 8px; background: rgba(255,255,255,.15); overflow: hidden; margin: 6px 0; }
+.gauge i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: #ff7a1a; }
+.gauge b { position: absolute; left: 50%; top: 0; width: 16px; height: 16px; margin-left: -8px; border-radius: 50%; background: #ff7a1a; border: 2px solid #fff; }
+button:disabled { opacity: .4; }

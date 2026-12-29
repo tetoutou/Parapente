@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 560" font-family="Arial, sans-serif" font-size="15">
+<rect width="900" height="560" fill="#fff"/>
+<g fill="none" stroke-width="3">
+<path stroke="#d22" d="M560 130H650V250H740M650 250V400H740"/>
+<path stroke="#222" d="M560 160H620V295H740M620 295V445H740"/>
+<path stroke="#e80" d="M560 200H700V272H740"/><path stroke="#e80" d="M560 230H590V422H740"/>
+<path stroke="#26c" d="M340 160H190"/><path stroke="#293" d="M340 190H190"/>
+<path stroke="#d22" d="M340 100H190"/><path stroke="#222" d="M340 130H190"/>
+<path stroke="#a3a" d="M340 280H190M340 330H190M340 380H190"/>
+<path stroke="#222" d="M340 430H60V280H90M60 330H90M60 380H90"/>
+</g>
+<rect x="340" y="70" width="220" height="400" rx="10" fill="#1f7a8c"/>
+<rect x="420" y="50" width="60" height="35" fill="#999"/><text x="450" y="42" text-anchor="middle">USB vers l'ordinateur</text>
+<text x="450" y="270" fill="#fff" text-anchor="middle" font-size="19" font-weight="bold">Arduino Leonardo</text><text x="450" y="295" fill="#fff" text-anchor="middle">ou Pro Micro 5 V</text>
+<g fill="#fff"><text x="350" y="105">5V</text><text x="350" y="135">GND</text><text x="350" y="165">2 (SDA)</text><text x="350" y="195">3 (SCL)</text><text x="350" y="285">4</text><text x="350" y="335">5</text><text x="350" y="385">6</text><text x="350" y="435">GND</text>
+<g text-anchor="end"><text x="550" y="135">5V</text><text x="550" y="165">GND</text><text x="550" y="205">A0</text><text x="550" y="235">A1</text></g></g>
+<rect x="40" y="75" width="150" height="140" rx="8" fill="#345"/><g fill="#fff"><text x="183" y="105" text-anchor="end">VCC</text><text x="183" y="135" text-anchor="end">GND</text><text x="183" y="165" text-anchor="end">SDA</text><text x="183" y="195" text-anchor="end">SCL</text><text x="50" y="140" font-weight="bold">GY-521</text></g>
+<text x="40" y="65">Capteur de sellette</text>
+<g fill="#eee" stroke="#555"><rect x="90" y="264" width="100" height="32" rx="6"/><rect x="90" y="314" width="100" height="32" rx="6"/><rect x="90" y="364" width="100" height="32" rx="6"/></g>
+<g text-anchor="middle"><text x="140" y="285">GONFLER</text><text x="140" y="335">VUE</text><text x="140" y="385">SECOURS</text></g>
+<g><rect x="740" y="235" width="130" height="75" rx="8" fill="#eee" stroke="#555"/><rect x="740" y="385" width="130" height="75" rx="8" fill="#eee" stroke="#555"/></g>
+<g text-anchor="middle"><text x="812" y="268">Frein gauche</text><text x="812" y="290">10 kΩ linéaire</text><text x="812" y="418">Frein droit</text><text x="812" y="440">10 kΩ linéaire</text></g>
+<text x="40" y="505">Potentiomètre : la patte du milieu va sur A0 ou A1, les deux autres sur 5V et GND (dans un sens ou l'autre).</text>
+<text x="40" y="530">Boutons : un fil sur la borne, l'autre sur GND. Rouge : 5V. Noir : GND.</text>
+</svg>

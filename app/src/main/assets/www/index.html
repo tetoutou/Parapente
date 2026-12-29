@@ -60,13 +60,29 @@
   </div>
   <div id="live" class="hidden"><select id="optStation"></select><p id="liveInfo"></p>
     <small>Vent © contributeurs <a href="https://openwindmap.org">openwindmap.org</a> · prévision <a href="https://api.met.no">MET Norway</a></small></div>
-  <button id="fly" class="primary">DÉCOLLER ▶</button>
+  <button id="fly" class="primary">DÉCOLLER ▶</button><button id="simuOpen">Simulateur : sellette et commandes…</button>
   <p class="help" id="help"><span id="touchHelp">Freins : la hauteur de ton doigt, à gauche ou à droite, c'est la hauteur de ta main. Sellette : penche le téléphone comme un volant, ou glisse le curseur du bas.</span></p>
   <div id="keysHelp">
     <span><kbd>Espace</kbd> gonfler, courir</span><span><kbd>←</kbd> <kbd>→</kbd> freins</span><span><kbd>↓</kbd> les deux freins</span><span><kbd>Maj</kbd> frein à fond</span>
     <span><kbd>Q</kbd> <kbd>D</kbd> sellette</span><span><kbd>↑</kbd> accélérateur</span><span><kbd>E</kbd> oreilles</span><span><kbd>V</kbd> vue</span>
     <span><kbd>P</kbd> pause</span><span><kbd>F</kbd> plein écran</span><span><kbd>R</kbd> maintenu : secours</span><span>Souris ou manette possibles</span>
   </div>
+</div>
+
+<div id="simu" class="panel hidden">
+  <h2>Simulateur</h2>
+  <p id="simuText"></p>
+  <div id="simuProgress" class="hidden"><small id="simuStep"></small><div class="gauge"><i id="simuHeld"></i></div></div>
+  <div id="simuLive" class="hidden">
+    <span>Frein gauche</span><div class="gauge"><i id="simuL"></i></div>
+    <span>Frein droit</span><div class="gauge"><i id="simuR"></i></div>
+    <span>Sellette</span><div class="gauge"><b id="simuS"></b></div>
+    <span>Accélérateur</span><div class="gauge"><i id="simuA"></i></div>
+    <span>Boutons</span><div id="simuB">–</div>
+  </div>
+  <button id="simuStart" class="primary">Commencer le réglage</button><button id="simuSkip" class="hidden">Je n'en ai pas</button>
+  <button id="simuForget" class="hidden">Oublier ce boîtier</button><button id="simuBack">Retour</button>
+  <p class="help">En vol, la touche C recentre la sellette. Plans et programme du boîtier : github.com/tetoutou/Parapente, dossier « simulateur ».</p>
 </div>
 
 <div id="picker" class="hidden">

@@ -26,3 +26,14 @@ jobs:
         with:
           name: parapente-apk
           path: app/build/outputs/apk/debug/app-debug.apk
+  boitier:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          curl -fsSL https://downloads.arduino.cc/arduino-cli/arduino-cli_latest_Linux_64bit.tar.gz | tar xz -C /tmp arduino-cli
+          /tmp/arduino-cli core update-index
+          /tmp/arduino-cli core install arduino:avr
+          /tmp/arduino-cli compile -b arduino:avr:leonardo simulateur/boitier

@@ -19,7 +19,12 @@ sellette, A courir, B accélérateur, X oreilles, Y vue, Start pause, Select mai
 
 Pour reconstruire (Go nécessaire, donne aussi la version Linux) : `./desktop/build.sh`
 
-## État : prototype (0.7)
+## Simulateur
+
+Une vraie sellette et de vraies commandes de frein peuvent piloter le jeu sur ordinateur, avec un petit
+boîtier USB à fabriquer : [matériel, câblage, montage et réglage](simulateur/README.md).
+
+## État : prototype (0.8)
 
 - Décollage de n'importe où dans le monde, choisi sur une carte ou par une recherche
 - Décollage à pied (gonflage, temporisation, course) ou treuillé
@@ -43,7 +48,7 @@ Les positions des décollages et atterrissages sont approximatives.
 
 ## Installer
 
-**[Télécharger parapente-0.7.apk](https://github.com/tetoutou/Parapente/raw/main/apk/parapente-0.7.apk)**
+**[Télécharger parapente-0.8.apk](https://github.com/tetoutou/Parapente/raw/main/apk/parapente-0.8.apk)**
 
 Autre possibilité, pour la toute dernière version :
 Onglet **Actions** du dépôt → dernier lancement « APK » → `parapente-apk`, à décompresser,

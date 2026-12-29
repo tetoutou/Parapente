@@ -18,7 +18,7 @@ CACHE.mkdir(exist_ok=True)
 
 
 def fetch(url):
-    request = urllib.request.Request(url, headers={"User-Agent": "parapente-game/0.7"})
+    request = urllib.request.Request(url, headers={"User-Agent": "parapente-game/0.8"})
     with urllib.request.urlopen(request, timeout=20) as r:
         return r.read()
 
