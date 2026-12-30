@@ -124,10 +124,18 @@ export class Terrain {
 
   /** Altitude du sol ; utilise la tuile la plus précise déjà chargée. */
   heightAt(x, z) {
+    // Cas courant : même tuile précise qu'à l'appel précédent.
+    const n = 2 ** DEM_ZOOM;
+    const tx = ((x / this.k + this.ox) + WORLD / 2) / WORLD * n, ty = (WORLD / 2 - (this.oy - z / this.k)) / WORLD * n;
+    const fx = Math.floor(tx), fy = Math.floor(ty);
+    if (fx === this.lastX && fy === this.lastY) return sample(this.lastDem, tx - fx, ty - fy);
     for (let zoom = DEM_ZOOM; zoom >= ROOT_ZOOM; zoom--) {
       const t = this.tileOf(zoom, x, z);
       const d = this.dems.get(`${zoom}/${t.x}/${t.y}`);
-      if (d) return sample(d, t.u, t.v);
+      if (d) {
+        if (zoom === DEM_ZOOM) { this.lastX = t.x; this.lastY = t.y; this.lastDem = d; }
+        return sample(d, t.u, t.v);
+      }
     }
     return 0;
   }

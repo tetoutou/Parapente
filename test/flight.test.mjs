@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { reading, realWinds } from '../app/src/main/assets/www/wind.js';
-import { createPilot, step, airAt, windVector, thermalInCell, thermalLift, judgeLanding, createLaunch, stepLaunch, flowOver, headingVector } from '../app/src/main/assets/www/flight.js';
+import { createPilot, step, airAt, windVector, thermalInCell, thermalLift, judgeLanding, createLaunch, stepLaunch, flowOver, headingVector, meanAir } from '../app/src/main/assets/www/flight.js';
 
 const calm = { wx: 0, wz: 0, lift: 0, turbulence: 0 };
 const fly = (p, input, seconds, air = calm) => {
@@ -274,5 +274,18 @@ test('vent modéré : le décollage réussit du premier coup sans toucher aux fr
   for (const wind of [1.5, 2.5, 3.5]) {
     const r = run({ go: true }, headwind(wind), 0.2, 8);
     assert.ok(r.flew, `vent ${wind}`);
+  }
+});
+
+test('vue Air : l\'air dessiné est la moyenne de l\'air qui porte la voile', () => {
+  const ridge = x => 400 * Math.exp(-((x / 250) ** 2));
+  const weather = { windFrom: 270, windSpeed: 7, thermal: 0, ceiling: 3000, seed: 1, gustiness: 0.15 };
+  for (const [x, up] of [[-200, 60], [0, 40], [300, 50], [600, 40]]) {
+    const y = ridge(x) + up, mean = meanAir(x, y, 0, weather, ridge);
+    let lift = 0, wx = 0, wake = 0;
+    const N = 6000;
+    for (let i = 0; i < N; i++) { const a = airAt(x, y, 0, i * 0.37, weather, ridge); lift += a.lift / N; wx += a.wx / N; wake += a.wake / N; }
+    assert.ok(Math.abs(lift - mean.lift) < 0.25 && Math.abs(wx - mean.wx) < 0.5, `x=${x} ${lift} ${mean.lift} ${wx} ${mean.wx}`);
+    assert.ok(Math.abs(wake - mean.wake) < 1e-6);
   }
 });

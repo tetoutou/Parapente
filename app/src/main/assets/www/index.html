@@ -28,7 +28,8 @@
     <label id="targetLabel">ATTERRO</label><b id="targetBox"><span id="targetArrow">↑</span> <span id="target">0</span></b>
   </div>
   <div id="message" class="box hidden"></div>
-  <div class="topbar"><button id="camera">VUE</button><button id="pause">❚❚</button><button id="full">⛶</button></div>
+  <div id="legend" class="box hidden"><i class="up"></i>monte <i class="down"></i>descend <i class="rotor"></i>rotor, danger</div>
+  <div class="topbar"><button id="camera">VUE</button><button id="air">AIR</button><button id="pause">❚❚</button><button id="full">⛶</button></div>
   <button id="go" class="hidden">GONFLER</button>
   <div class="bar">
     <button id="accel">ACCÉL.</button>
@@ -56,6 +57,7 @@
     </select></label>
     <label id="tiltLabel"><input type="checkbox" id="optTilt" checked> Sellette en penchant le téléphone</label>
     <label id="qualityLabel">Paysage <select id="optQuality"><option value="high">Détaillé</option><option value="normal">Rapide</option></select></label>
+    <label><input type="checkbox" id="optAir"> Montrer l'air et les rotors</label>
     <label><input type="checkbox" id="optSound" checked> Son</label>
   </div>
   <div id="live" class="hidden"><select id="optStation"></select><p id="liveInfo"></p>
@@ -64,7 +66,7 @@
   <p class="help" id="help"><span id="touchHelp">Freins : la hauteur de ton doigt, à gauche ou à droite, c'est la hauteur de ta main. Sellette : penche le téléphone comme un volant, ou glisse le curseur du bas.</span></p>
   <div id="keysHelp">
     <span><kbd>Espace</kbd> gonfler, courir</span><span><kbd>←</kbd> <kbd>→</kbd> freins</span><span><kbd>↓</kbd> les deux freins</span><span><kbd>Maj</kbd> frein à fond</span>
-    <span><kbd>Q</kbd> <kbd>D</kbd> sellette</span><span><kbd>↑</kbd> accélérateur</span><span><kbd>E</kbd> oreilles</span><span><kbd>V</kbd> vue</span>
+    <span><kbd>Q</kbd> <kbd>D</kbd> sellette</span><span><kbd>↑</kbd> accélérateur</span><span><kbd>E</kbd> oreilles</span><span><kbd>V</kbd> vue</span><span><kbd>B</kbd> montrer l'air</span>
     <span><kbd>P</kbd> pause</span><span><kbd>F</kbd> plein écran</span><span><kbd>R</kbd> maintenu : secours</span><span>Souris ou manette possibles</span>
   </div>
 </div>
@@ -97,7 +99,7 @@
 <div id="paused" class="panel hidden"><h2>Pause</h2><button id="resume" class="primary">Reprendre</button><button class="toMenu">Menu</button></div>
 <div id="result" class="panel hidden"><h2 id="resultTitle"></h2><p id="resultText"></p><p id="resultStats"></p><button id="again" class="primary">Recommencer</button><button class="toMenu">Menu</button></div>
 
-<div id="credits"><span id="windCredit"></span><span id="photoCredit">Photos © IGN</span> · Relief : Terrain Tiles (Mapzen, données SRTM, EU-DEM et autres)</div>
+<div id="credits"><span id="windCredit"></span><span id="photoCredit">Photos © IGN</span> · Relief : Terrain Tiles (Mapzen, données SRTM, EU-DEM et autres) · Bâtiments : OpenFreeMap © OpenMapTiles © OpenStreetMap</div>
 <script type="module" src="game.js"></script>
 </body>
 </html>

@@ -14,8 +14,8 @@ Le jeu s'ouvre dans sa propre fenêtre (Edge ou Chrome) et s'arrête avec elle. 
 dans `%LocalAppData%\Parapente` (2 Go au plus).
 
 Clavier : Espace gonfler et courir, ← → ↓ freins (Maj : à fond), Q D sellette, ↑ accélérateur, E oreilles,
-V vue, P pause, F plein écran, R maintenu secours. Manette : gâchettes pour les freins, stick gauche pour la
-sellette, A courir, B accélérateur, X oreilles, Y vue, Start pause, Select maintenu secours.
+V vue, B montrer l'air, P pause, F plein écran, R maintenu secours. Manette : gâchettes pour les freins, stick gauche pour la
+sellette, A courir, B accélérateur, X oreilles, Y vue, RB montrer l'air, Start pause, Select maintenu secours.
 
 Pour reconstruire (Go nécessaire, donne aussi la version Linux) : `./desktop/build.sh`
 
@@ -24,7 +24,7 @@ Pour reconstruire (Go nécessaire, donne aussi la version Linux) : `./desktop/bu
 Une vraie sellette et de vraies commandes de frein peuvent piloter le jeu sur ordinateur, avec un petit
 boîtier USB à fabriquer : [matériel, câblage, montage et réglage](simulateur/README.md).
 
-## État : prototype (0.9)
+## État : prototype (0.10)
 
 - Décollage de n'importe où dans le monde, choisi sur une carte ou par une recherche
 - Décollage à pied (gonflage, temporisation, course) ou treuillé
@@ -38,18 +38,20 @@ boîtier USB à fabriquer : [matériel, câblage, montage et réglage](simulateu
 - Distance parcourue et distance au décollage
 - Vent, thermiques (signalés par des cumulus), ascendance de pente, turbulences sous le vent
 - Atterrissage noté, variomètre sonore, trois vues
+- Vue « Air » pour débuter : filets de vent, zones qui montent, qui descendent, et rotors
+- Bâtiments en 3D avec leurs vraies formes et hauteurs, collisions comprises
 - Relief éclairé par le soleil, brume, eau animée avec reflets, herbe et arbres en volume, ombres de la voile et des nuages
 - Paysage « Rapide » ou « Détaillé » au choix ; la netteté s'adapte si l'appareil peine
 - Cartes téléchargées en vol puis gardées sur le téléphone
 
-Ce qui manque encore : les bâtiments en 3D, le téléchargement d'un site à l'avance.
+Ce qui manque encore : l'effet des bâtiments sur le vent, le téléchargement d'un site à l'avance.
 
 **Ce jeu n'est pas un outil de formation au parapente.** Le modèle de vol est simplifié.
 Les positions des décollages et atterrissages sont approximatives.
 
 ## Installer
 
-**[Télécharger parapente-0.9.apk](https://github.com/tetoutou/Parapente/raw/main/apk/parapente-0.9.apk)**
+**[Télécharger parapente-0.10.apk](https://github.com/tetoutou/Parapente/raw/main/apk/parapente-0.10.apk)**
 
 Autre possibilité, pour la toute dernière version :
 Onglet **Actions** du dépôt → dernier lancement « APK » → `parapente-apk`, à décompresser,
@@ -98,6 +100,7 @@ La première proposition envisageait Unity ; ce choix permet un prototype léger
 | Fond de carte hors de France | [EOX::Maps](https://maps.eox.at/) | Données © OpenStreetMap ; conditions d'usage du service à vérifier avant toute diffusion commerciale |
 | Vent réel, balises | [OpenWindMap](https://openwindmap.org) | Community License : mention et lien visibles ; toute autre source de vent ajoutée doit être ouverte |
 | Vent réel, prévision | [MET Norway](https://api.met.no/) | CC BY 4.0 |
+| Bâtiments | [OpenFreeMap](https://openfreemap.org/) | © OpenMapTiles, © OpenStreetMap (ODbL) |
 | Recherche de lieux | [Nominatim](https://nominatim.org/) | © OpenStreetMap, ODbL, une requête à la fois |
 | Relief | [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) (Mapzen) | [Attributions des sources](https://github.com/tilezen/joerd/blob/master/docs/attribution.md) |
 | Moteur 3D | [three.js](https://threejs.org/) | MIT |

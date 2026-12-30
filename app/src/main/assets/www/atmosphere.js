@@ -45,6 +45,8 @@ export const shared = {
   uDrift: { value: new THREE.Vector2() },                 // déplacement des ombres de nuages
   uCover: { value: 0 },
   uNoise: { value: null },
+  uAir: { value: null },                                  // vue « Air » : rotor, montée, descente au sol
+  uAirBox: { value: new THREE.Vector3() },                // coin et taille ; taille 0 : masquée
 };
 
 /** Texture de bruit qui se répète. R : grain fin, G : touffes, B : grandes taches. */
@@ -225,6 +227,16 @@ const TERRAIN_FRAGMENT = `
       vec3 sea = c * .82 * (1. + s.x * .22) + sky * min(f, .75) + vec3(1., .9, .7) * pow(max(dot(r, SUN), 0.), 220.) * 1.4 * shade;
       c = mix(c, sea, water);
     }
+    if (uAirBox.z > 0.) {
+      vec2 q = (vPos.xz - uAirBox.xy) / uAirBox.z, e = min(q, 1. - q);
+      if (min(e.x, e.y) > 0.) {
+        vec3 a = texture2D(uAir, q).rgb * smoothstep(0., .08, min(e.x, e.y));
+        c = mix(c, vec3(.02, .55, .10), a.g * (1. - a.r) * .4);
+        c = mix(c, vec3(.03, .16, .75), a.b * (1. - a.r) * .32);
+        float hatch = smoothstep(.42, .5, abs(fract((vPos.x + vPos.z) / 26.) - .5) * 1.25);   // hachures : zone à éviter
+        c = mix(c, vec3(.80, .03, .01), min(a.r * 1.5, 1.) * (.2 + .3 * hatch));
+      }
+    }
     diffuseColor.rgb = c; }
 `;
 /** Photo aérienne, éclairée et détaillée. Les sommets doivent être en coordonnées du monde. */
@@ -237,7 +249,7 @@ export function terrainMaterial(map) {
     // Les fonctions du ciel viennent de fog_pars_fragment : la scène a toujours de la brume.
     s.fragmentShader = s.fragmentShader.replace('#include <fog_pars_fragment>', `#include <fog_pars_fragment>
       varying vec3 vPos, vNor; uniform sampler2D uNoise; uniform float uTime, uCover; uniform vec4 uWing;
-      uniform vec2 uAxis, uDrift; uniform vec3 uPilot;${WING_SHADE}`).replace('#include <map_fragment>', '#include <map_fragment>\n' + TERRAIN_FRAGMENT);
+      uniform vec2 uAxis, uDrift; uniform vec3 uPilot, uAirBox; uniform sampler2D uAir;${WING_SHADE}`).replace('#include <map_fragment>', '#include <map_fragment>\n' + TERRAIN_FRAGMENT);
   };
   if (quality.fine) m.defines = { FINE: '' };
   m.customProgramCacheKey = () => 'relief';

@@ -12,6 +12,9 @@ button.primary, button.on { background: #ff7a1a; border-color: #ff7a1a; font-wei
 .tl { left: max(10px, env(safe-area-inset-left)); top: 10px; min-width: 104px; }
 .tr { right: max(10px, env(safe-area-inset-right)); top: 10px; min-width: 104px; }
 #targetArrow, #windArrow { display: inline-block; }
+#legend { left: 50%; bottom: 58px; transform: translateX(-50%); font-size: 11px; white-space: nowrap; padding: 4px 12px; }
+#legend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin: 0 4px 0 8px; }
+#legend .up { background: #2fe06a; } #legend .down { background: #4c8dff; } #legend .rotor { background: #ff3b24; }
 #message { left: 50%; top: 56px; transform: translateX(-50%); font-size: 13px; white-space: nowrap; }
 .brake { position: absolute; top: 0; bottom: 0; width: 30%; touch-action: none; }
 #zoneL { left: 0; } #zoneR { right: 0; }

@@ -295,6 +295,14 @@ export function flowOver(x, y, z, wind, heightAt) {
   return { up: clamp(0.85 * up / Math.PI, -0.9, 0.9) * U, boost: clamp(1 + 0.85 * boost / Math.PI, 0.3, 1.7), wake };
 }
 
+/** Air moyen, sans rafales ni remous : ce que dessine la vue « Air ». */
+export function meanAir(x, y, z, weather, heightAt) {
+  const wind = windVector(weather.windFrom, weather.windSpeed), ground = heightAt(x, z);
+  const { up, boost, wake } = flowOver(x, y, z, wind, heightAt);
+  const carry = (0.55 + 0.45 * clamp((y - ground) / 35, 0, 1)) * boost * (1 - 0.95 * wake);
+  return { wx: wind.x * carry, wz: wind.z * carry, wake, lift: up * (1 - 0.35 * wake) + thermalLift(x, y, z, ground, weather, wind) };
+}
+
 /**
  * Air au point (x, y, z) : vent, ascendance (pente, thermiques) et turbulence.
  * weather.gustiness : rafales, en part du vent moyen.

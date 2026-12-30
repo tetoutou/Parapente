@@ -1,11 +1,13 @@
 import * as THREE from './three.module.js';
-import { createPilot, step, airAt, windVector, headingVector, thermalInCell, judgeLanding, createLaunch, stepLaunch } from './flight.js';
+import { createPilot, step, airAt, windVector, headingVector, thermalInCell, judgeLanding, meanAir, createLaunch, stepLaunch } from './flight.js';
 import { Terrain } from './terrain.js';
 import { createGlider } from './glider.js';
 import { SITES } from './sites.js';
 import { photosFor } from './imagery.js';
 import { SUN, shared, quality, createSky, cloudMaterials } from './atmosphere.js';
 import { Grass } from './grass.js';
+import { Buildings } from './buildings.js';
+import { AirView } from './airview.js';
 import { PickMap } from './map.js';
 import { Calibration, STEPS, readSimulator, recentre, complete } from './simu.js';
 import { realWinds, refresh, compassPoint } from './wind.js';
@@ -43,7 +45,7 @@ scene.add(sky);
   pmrem.dispose();
 }
 
-let grass = null;
+let grass = null, buildings = null, airView = null;
 const glider = createGlider();
 glider.visible = false;
 scene.add(glider);
@@ -96,7 +98,7 @@ for (const [id, side] of [['zoneL', 'left'], ['zoneR', 'right']]) {
 const hand = { left: 0, right: 0, accel: 0 };
 let pad = null, padButtons = [], reserveHold = 0;
 const SHORTCUTS = {
-  e: () => $('ears').click(), v: () => $('camera').click(), f: fullscreen,
+  e: () => $('ears').click(), v: () => $('camera').click(), b: () => $('air').click(), f: fullscreen,
 };
 function fullscreen() {
   if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.().catch(() => {});
@@ -133,7 +135,7 @@ function updateHands(dt) {
   if (reserveHold > 0.8) { reserveHold = -Infinity; $('reserve').click(); }
 }
 
-/** Gâchettes : freins. Stick gauche : sellette. A : courir, B : accélérateur, X : oreilles, Y : vue. */
+/** Gâchettes : freins. Stick gauche : sellette. A : courir, B : accélérateur, X : oreilles, Y : vue, RB : air. */
 function readPad() {
   const all = [...(navigator.getGamepads?.() ?? [])].filter(g => g?.connected);
   readSimu(all);
@@ -141,7 +143,7 @@ function readPad() {
   const now = pad ? pad.buttons.map(b => b.pressed) : [];
   const hit = i => now[i] && !padButtons[i];
   if (hit(9)) togglePause();
-  if (state === 'flying') { if (hit(2)) SHORTCUTS.e(); if (hit(3)) SHORTCUTS.v(); }
+  if (state === 'flying') { if (hit(2)) SHORTCUTS.e(); if (hit(3)) SHORTCUTS.v(); if (hit(5)) SHORTCUTS.b(); }
   else if (hit(0)) {
     if (state === 'menu' || state === 'result') start();
     else if (state === 'paused') togglePause();
@@ -506,6 +508,20 @@ $('optQuality').value = DESKTOP ? 'high' : 'normal';
 try { $('optQuality').value = localStorage.getItem('quality') ?? $('optQuality').value; } catch { /* stockage refusé */ }
 $('optQuality').onchange = () => { try { localStorage.setItem('quality', $('optQuality').value); } catch { /* stockage refusé */ } };
 
+// Vue « Air » : montre les ascendances, les descentes et les rotors.
+let airOn = false, rotorAhead = false;
+function setAir(on) {
+  airOn = on;
+  $('air').classList.toggle('on', on);
+  $('optAir').checked = on;
+  show('legend', on);
+  airView?.show(on);
+  try { localStorage.setItem('air', on ? '1' : ''); } catch { /* stockage refusé */ }
+}
+try { setAir(!!localStorage.getItem('air')); } catch { /* stockage refusé */ }
+$('air').onclick = () => setAir(!airOn);
+$('optAir').onchange = () => setAir($('optAir').checked);
+
 async function start() {
   const mine = ++session;
   screen('loading');
@@ -521,6 +537,10 @@ async function start() {
   terrain = new Terrain(scene, ...site.takeoff, photos, fine() ? 19 : 18);
   grass?.dispose();
   grass = fine() ? new Grass(scene, DESKTOP ? 130 : 90, 0.7) : new Grass(scene, 52, 0.85);
+  buildings?.dispose();
+  buildings = new Buildings(scene, terrain, quality.fine);
+  airView?.dispose();
+  airView = quality.fine ? new AirView(scene, 80, 72) : new AirView(scene, 44, 60);
   glider.visible = false;
   cloudKey = ''; clouds.clear();
   const took = terrain;
@@ -576,21 +596,25 @@ async function start() {
   $('ears').classList.remove('on');
   show('targetLabel', !!target); show('targetBox', !!target);
   terrain.update(x, z, detail());
+  airView.show(airOn);
 }
 
+let began = 0;
 function begin() {
+  began = performance.now();
   if (simuNow) cameraMode = 1;          // en sellette, on voit par les yeux du pilote
   glider.visible = true;
   screen('flying');
 }
 
-function finish() {
+function finish(hit = false) {
   const g = height(pilot.x, pilot.z), D = 15;
   const slope = Math.hypot(height(pilot.x + D, pilot.z) - height(pilot.x - D, pilot.z),
     height(pilot.x, pilot.z + D) - height(pilot.x, pilot.z - D)) / (2 * D);
   const water = slope < 0.01 && isWater();
-  const r = judgeLanding(pilot, slope, water);
-  pilot.y = g;
+  const r = hit ? { grade: 'crash', title: 'Collision', text: 'Tu as touché un bâtiment. Garde de la marge et choisis un terrain dégagé.' }
+    : judgeLanding(pilot, slope, water);
+  if (!hit) pilot.y = g;
   screen('result');
   $('resultTitle').textContent = r.title;
   $('resultText').textContent = r.text;
@@ -667,6 +691,7 @@ function hud(air, agl) {
     : sinceLift < 4 ? 'Tu voles ! Bras hauts pour prendre de la vitesse'
     : agl < 25 ? 'Prépare l\'arrondi'
     : air.wake > 0.35 && air.turbulence > 0.25 ? 'SOUS LE VENT : rotor, éloigne-toi du relief'
+    : airOn && rotorAhead ? 'ROTOR devant toi : change de direction'
     : air.turbulence > 0.5 ? 'Turbulences'
     : soaring > 1 ? 'Soaring : le vent de pente te porte'
     : '';
@@ -703,7 +728,7 @@ function updateCamera(dt) {
   }
   const back = cameraMode === 2 ? 45 : 12;
   const want = new THREE.Vector3(p.x, p.y + 6 + back * 0.4, p.z).addScaledVector(camDir, -back);
-  want.y = Math.max(want.y, height(want.x, want.z) + 3);
+  want.y = Math.max(want.y, height(want.x, want.z) + 3, buildings.topAt(want.x, want.z) + 3);
   camera.position.copy(want);
   camera.lookAt(p.x + camDir.x * 30, p.y - 4, p.z + camDir.z * 30);
 }
@@ -751,7 +776,14 @@ function frame(now) {
 
   if (terrain && pilot && state !== 'menu') {
     terrainTimer -= dt;
-    if (terrainTimer <= 0) { terrainTimer = 0.25; terrain.update(pilot.x, pilot.z, detail()); }
+    if (terrainTimer <= 0) { terrainTimer = 0.25; 
+      terrain.update(pilot.x, pilot.z, detail());
+      // Le relief d'abord, mais les bâtiments n'attendent pas plus de quelques secondes.
+      if (state === 'flying') { const calm = terrain.busy < 10; if (calm || now - began > 6000) buildings.update(pilot.x, pilot.z, calm ? 2 : 1); }
+      // Où sera le pilote dans 8 secondes ?
+      rotorAhead = airOn && !launch && state === 'flying'
+        && meanAir(pilot.x + pilot.vx * 8, pilot.y + pilot.vy * 8, pilot.z + pilot.vz * 8, weather, height).wake > 0.35;
+    }
   }
   if (state === 'loading' && pilot && terrain) {
     const done = terrain.ready && terrain.busy < 12;
@@ -794,7 +826,8 @@ function frame(now) {
     hud(air, Math.max(0, agl));
     updateAudio(dt);
     updateClouds();
-    if (!launch && agl <= 0) {
+    if (!launch && sinceLift > 1 && pilot.y - 1 < buildings.topAt(pilot.x, pilot.z)) finish(true);
+    else if (!launch && agl <= 0) {
       const speed = Math.hypot(pilot.vx, pilot.vz);
       if (sinceLift < 6 && pilot.vy > -4 && !pilot.reserve) {   // simple rebond : on continue à courir
         launch = { ...createLaunch(), wing: 1, up: true, run: Math.min(speed, 8) };
@@ -810,6 +843,7 @@ function frame(now) {
     glider.position.set(pilot.x, pilot.y + PIVOT, pilot.z).sub(swing);
     updateCamera(dt);
     updateLight(dt);
+    if (state === 'flying') airView.update(pilot, weather, height);
   }
   shared.uTime.value = now / 1000;
   sky.position.copy(camera.position);
@@ -851,5 +885,5 @@ window.onBack = () => {
   if (state === 'flying') screen('paused'); else menu();
   return true;
 };
-window.game = { get launch() { return launch; }, get state() { return state; }, get pilot() { return pilot; }, get terrain() { return terrain; }, get weather() { return weather; } };
+window.game = { get launch() { return launch; }, get state() { return state; }, get pilot() { return pilot; }, get terrain() { return terrain; }, get weather() { return weather; }, get buildings() { return buildings; }, get airView() { return airView; } };
 requestAnimationFrame(frame);
