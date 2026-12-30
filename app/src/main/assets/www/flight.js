@@ -34,6 +34,15 @@ export function polar(brake, accel) {
 
 export const STALL_BRAKE = 0.82;   // au-delà, la voile finit par décrocher
 
+/**
+ * Main sur la commande : elle rejoint sa cible sans à-coup, comme un bras contre l'effort du frein.
+ * Course complète en 2 s environ ; quick (arrondi, course au sol) : 1 s.
+ */
+export function moveHand(now, wanted, dt, quick = false) {
+  const gap = wanted - now, top = (gap > 0 ? 0.55 : 0.75) * (quick ? 2 : 1) * dt;
+  return Math.abs(gap) < 0.002 ? wanted : now + clamp(gap * Math.min(1, 7 * dt), -top, top);
+}
+
 /** Abattée : la voile plonge devant le pilote à la sortie d'un décrochage. */
 function dive(p, strength) {
   p.pitch = -strength;
@@ -55,9 +64,9 @@ export function step(p, input, air, dt, random = Math.random) {
   // Tangage : le pilote est un pendule sous la voile. Freiner la cabre, relâcher la fait
   // plonger ; entrer dans une ascendance la retient en arrière, en sortir la fait avancer.
   const rate = (mean - p.left / 2 - p.right / 2) / dt;
-  p.pitchRate += (mean - (p.left + p.right) / 2) * 1.5 - (accel - p.accel) * 0.7;
+  p.pitchRate += (mean - (p.left + p.right) / 2) * 0.8 - (accel - p.accel) * 0.4;
   p.left = left; p.right = right; p.accel = accel;
-  if (p.lastLift !== undefined) p.pitchRate += clamp(air.lift - p.lastLift, -0.4, 0.4) * 0.3;
+  if (p.lastLift !== undefined) p.pitchRate += clamp(air.lift - p.lastLift, -0.4, 0.4) * 0.2;
   p.lastLift = air.lift;
   // Rafale ou cisaillement : par inertie, un vent de face qui forcit fait monter et cabre
   // la voile ; un vent de face qui tombe (abri d'un relief, sol) la fait plonger.
@@ -65,25 +74,26 @@ export function step(p, input, air, dt, random = Math.random) {
   if (p.lastWx !== undefined && !p.stalled) {
     const shear = clamp((p.lastWx - air.wx) * facing.x + (p.lastWz - air.wz) * facing.z, -1.5, 1.5);
     p.shear = clamp((p.shear || 0) + shear, -4, 4);
-    p.pitchRate += shear * 0.16;
+    p.pitchRate += shear * 0.1;
   }
   p.lastWx = air.wx; p.lastWz = air.wz;
   p.shear = approach(p.shear || 0, 0, 0.7, dt);
   const rough = air.turbulence || 0;
   const rest = 0.1 * sym - 0.13 * accel;
-  p.pitchRate += (3.6 * (rest - p.pitch) - 2 * (0.13 + 0.45 * mean) * 1.9 * p.pitchRate
-    + rough * 1.6 * Math.sin(p.t * 2.3) * Math.sin(p.t * 0.83)) * dt;
+  p.pitchRate += (3.6 * (rest - p.pitch) - 2 * (0.36 + 0.35 * mean) * 1.9 * p.pitchRate
+    + rough * 0.8 * Math.sin(p.t * 2.3) * Math.sin(p.t * 0.83)) * dt;
   p.pitch = clamp(p.pitch + p.pitchRate * dt, -1, 0.9);
 
   // Arrondi : tirer vite sur les freins convertit la vitesse en portance.
-  if (rate > 0.3 && !p.stalled && !p.spin) p.flare = Math.min(1.2, p.flare + rate * dt * 1.6 * (p.speed / TRIM));
-  p.flare = approach(p.flare, 0, 0.7, dt);
+  if (rate > 0.3 && !p.stalled && !p.spin) p.flare = Math.min(1.2, p.flare + rate * dt * 2.1 * (p.speed / TRIM));
+  p.flare = approach(p.flare, 0, 0.45, dt);
 
   // Décrochage complet : les deux freins bas.
   if (!p.reserve) {
-    if (!p.stalled && sym > STALL_BRAKE) p.stallTime += dt * (0.5 + (sym - STALL_BRAKE) / (1 - STALL_BRAKE));
+    // La voile ne décroche qu'une fois ralentie : l'arrondi laisse le temps de se poser.
+    if (!p.stalled && sym > STALL_BRAKE && p.speed < 7.6) p.stallTime += dt * (0.5 + (sym - STALL_BRAKE) / (1 - STALL_BRAKE));
     else if (!p.stalled) p.stallTime = Math.max(0, p.stallTime - dt * 2);
-    if (p.stallTime > 1.8 && !p.stalled) { p.stalled = true; p.spin = 0; p.pitch = 0.6; p.flare = 0; }
+    if (p.stallTime > 2.5 && !p.stalled) { p.stalled = true; p.spin = 0; p.pitch = 0.6; p.flare = 0; }
     if (p.stalled) {
       p.stalledFor += dt;
       if (sym < 0.45) { p.stalled = false; p.stallTime = 0; p.stalledFor = 0; p.speed = 6; dive(p, 0.75); }
@@ -147,12 +157,12 @@ export function step(p, input, air, dt, random = Math.random) {
     p.stalled = false;
   }
 
-  // Roulis : pendule peu amorti, qu'on peut amplifier en freinant en rythme (wing-overs).
+  // Roulis : pendule amorti, qu'on peut amplifier en freinant en rythme (wing-overs).
   // Une aile portée plus que l'autre fait aussi basculer.
-  const zeta = 0.2 + 0.45 * p.spiral;
-  p.bankRate += (4.4 * (bankTarget - p.bank) - 2 * zeta * 2.1 * p.bankRate
-    - clamp(air.roll || 0, -3, 3) * 0.55
-    + rough * 1.8 * Math.sin(p.t * 3.1 + 1) * Math.sin(p.t * 1.13)) * dt;
+  const zeta = 0.5 + 0.2 * p.spiral;
+  p.bankRate += (3.2 * (bankTarget - p.bank) - 2 * zeta * 1.8 * p.bankRate
+    - clamp(air.roll || 0, -3, 3) * 0.35
+    + rough * 0.9 * Math.sin(p.t * 3.1 + 1) * Math.sin(p.t * 1.13)) * dt;
   p.bank = clamp(p.bank + p.bankRate * dt, -1.35, 1.35);
   p.speed = approach(p.speed, Math.max(0, speed), 1.4, dt);
 
@@ -347,7 +357,7 @@ export function judgeLanding(p, slope, water) {
   if (sink > 3.5 || Math.abs(p.bank) > 0.45 || p.stalledFor > 0.8 || p.spin || slope > 0.9 || (slope > 0.45 && ground > 7)) {
     return { grade: 'crash', title: 'Crash', text: 'Arrive les ailes à plat, face au vent, et freine à fond au dernier moment.' };
   }
-  if (sink > 1.8 || ground > 6) {
+  if (sink > 1.8 || ground > 6.4) {
     return { grade: 'hard', title: 'Posé brutal', text: 'Pense à l\'arrondi : les deux freins, vers 2 m du sol.' };
   }
   return { grade: 'good', title: 'Beau posé !', text: 'Arrondi propre, sur tes deux pieds.' };

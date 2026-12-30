@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { reading, realWinds } from '../app/src/main/assets/www/wind.js';
-import { createPilot, step, airAt, windVector, thermalInCell, thermalLift, judgeLanding, createLaunch, stepLaunch, flowOver, headingVector, meanAir } from '../app/src/main/assets/www/flight.js';
+import { createPilot, step, airAt, windVector, thermalInCell, thermalLift, judgeLanding, createLaunch, stepLaunch, flowOver, headingVector, meanAir, moveHand } from '../app/src/main/assets/www/flight.js';
 
 const calm = { wx: 0, wz: 0, lift: 0, turbulence: 0 };
 const fly = (p, input, seconds, air = calm) => {
@@ -115,10 +115,38 @@ const sample = (p, input, seconds, key) => {
   return out;
 };
 
-test('tangage : relâcher les freins fait osciller la voile d\'avant en arrière', () => {
+test('tangage : relâcher les freins fait plonger un peu la voile, puis elle se calme vite', () => {
   const p = fly(createPilot(0, 1000, 0, 0), { left: 0.6, right: 0.6 }, 10);
   const pitch = sample(p, {}, 6, 'pitch');
-  assert.ok(Math.min(...pitch) < -0.2 && Math.max(...pitch.slice(90)) > 0.08);
+  assert.ok(Math.min(...pitch) < -0.06 && Math.min(...pitch) > -0.2, `${Math.min(...pitch)}`);
+  assert.ok(pitch.slice(240).every(v => Math.abs(v) < 0.04));
+});
+
+test('la main tire et relâche le frein en douceur', () => {
+  const time = (from, to, quick) => { let v = from, t = 0; while (Math.abs(v - to) > 0.03 && t < 9) { v = moveHand(v, to, 1 / 60, quick); t += 1 / 60; } return t; };
+  assert.ok(time(0, 1) > 1.6 && time(0, 1) < 2.6 && time(1, 0) > 1.2 && time(0, 1, true) < 1.4);
+  let v = 0;
+  for (let i = 0; i < 600; i++) { v = moveHand(v, 0.4, 1 / 20); assert.ok(v <= 0.4 + 1e-9); }
+  assert.ok(Math.abs(v - 0.4) < 1e-6);
+});
+
+test('en air agité, la voile bouge sans se balancer', () => {
+  const p = createPilot(0, 1000, 0, 0);
+  for (let i = 0; i < 3600; i++) {
+    step(p, {}, { ...calm, turbulence: 0.3, lift: Math.sin(i / 60 * 1.7) * 0.4 }, 1 / 60, () => 1);
+    assert.ok(Math.abs(p.pitch) < 0.16 && Math.abs(p.bank) < 0.12, `${p.pitch} ${p.bank}`);
+  }
+});
+
+test('avec la vitesse de main réelle, l\'arrondi permet un beau posé', () => {
+  const p = fly(createPilot(0, 100, 0, 0), {}, 8), ground = p.y - 14;
+  let hand = 0;
+  for (let i = 0; i < 6000 && p.y > ground; i++) {
+    const h = p.y - ground;
+    hand = moveHand(hand, h < 2 ? 0.9 : 0, 1 / 60, h < 12);
+    step(p, { left: hand, right: hand }, calm, 1 / 60, () => 1);
+  }
+  assert.equal(judgeLanding(p, 0, false).grade, 'good', `${p.vy} ${p.speed}`);
 });
 
 test('roulis : freiner en rythme amplifie le balancement', () => {

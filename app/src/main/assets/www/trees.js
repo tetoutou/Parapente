@@ -165,6 +165,22 @@ export const treeModels = () => [
     cards: 90, size: 0.105, cell: 1, trunk: 0, thick: 0, warm: 0.02 }),
 ];
 
+/**
+ * Le point (x, y, z) est-il dans le houppier d'un arbre ? tree : pied x, y, z et hauteur ; wide : largeur relative.
+ * Les buissons n'accrochent pas.
+ */
+export function inCrown(x, y, z, [tx, ty, tz, h], kind, wide = 1) {
+  if (kind === KIND.bush[0]) return false;
+  const k = (y - ty) / h;
+  if (k > 0.98 || k < 0.05) return false;
+  let r;
+  if (KIND.spruce.includes(kind)) r = 0.2 * (1 - k) + 0.02;
+  else if (kind === KIND.poplar[0]) r = k > 0.15 ? 0.11 : 0;
+  else if (kind === KIND.pine[0]) r = k > 0.6 ? 0.24 : 0.02;
+  else r = k > 0.3 ? 0.36 * Math.sqrt(Math.max(0, 1 - ((k - 0.62) / 0.36) ** 2)) : 0.03;
+  return Math.hypot(x - tx, z - tz) < r * h * wide;
+}
+
 /** Ombre des nuages au pied de l'arbre, comme au sol. */
 const CLOUD = `
   uniform sampler2D uNoise; uniform vec2 uDrift; uniform float uCover, uTime, uNear, uSparse, uEdge;

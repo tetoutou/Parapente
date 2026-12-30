@@ -1,5 +1,5 @@
 import * as THREE from './three.module.js';
-import { createPilot, step, airAt, windVector, headingVector, thermalInCell, judgeLanding, meanAir, createLaunch, stepLaunch } from './flight.js';
+import { createPilot, step, airAt, windVector, headingVector, thermalInCell, judgeLanding, meanAir, moveHand, createLaunch, stepLaunch } from './flight.js';
 import { Terrain } from './terrain.js';
 import { createGlider } from './glider.js';
 import { SITES } from './sites.js';
@@ -127,13 +127,17 @@ addEventListener('keyup', e => keys.delete(e.key.length === 1 ? e.key.toLowerCas
 addEventListener('blur', () => keys.clear());
 
 function updateHands(dt) {
+  // Près du sol, la main peut aller plus vite : arrondi et décollage.
+  const near = !!launch || pilot.y - height(pilot.x, pilot.z) < 12;
   const pull = (side, wanted, down, up) => {
     const step = (wanted > hand[side] ? down : up) * dt;
     hand[side] += Math.max(-step, Math.min(step, wanted - hand[side]));
   };
-  const deep = keys.has('Shift') ? 1 : 0.7;
-  pull('left', keys.has('ArrowLeft') || keys.has('ArrowDown') ? deep : 0, 1.6, 2.5);
-  pull('right', keys.has('ArrowRight') || keys.has('ArrowDown') ? deep : 0, 1.6, 2.5);
+  const deep = keys.has('Shift') ? 1 : 0.5, both = keys.has('ArrowDown'), full = both && near && !launch ? Math.max(0.8, deep) : deep;
+  for (const [side, key, button] of [['left', 'ArrowLeft', 6], ['right', 'ArrowRight', 7]]) {
+    const wanted = Math.max(input[side], both ? full : keys.has(key) ? deep : 0, pad?.buttons[button]?.value ?? 0);
+    hand[side] = moveHand(hand[side], wanted, dt, near);
+  }
   pull('accel', keys.has('ArrowUp') ? 1 : 0, 1.5, 2);
   reserveHold = keys.has('r') || pad?.buttons[8]?.pressed ? reserveHold + dt : 0;
   if (reserveHold > 0.8) { reserveHold = -Infinity; $('reserve').click(); }
@@ -258,8 +262,8 @@ function weightShift() {
   return Math.sign(angle) * Math.min(1, beyond / 0.4);
 }
 const controls = () => ({
-  left: Math.max(input.left, hand.left, pad?.buttons[6]?.value ?? 0, simuNow?.left ?? 0),
-  right: Math.max(input.right, hand.right, pad?.buttons[7]?.value ?? 0, simuNow?.right ?? 0),
+  left: Math.max(hand.left, simuNow?.left ?? 0),       // sur le simulateur, c'est ton vrai bras qui dose
+  right: Math.max(hand.right, simuNow?.right ?? 0),
   accel: Math.max(input.accel, hand.accel, pad?.buttons[1]?.value ?? 0, simuNow?.accel ?? 0),
   ears: input.ears,
   go: input.go || keys.has(' ') || !!pad?.buttons[0]?.pressed || !!simuNow?.go,
@@ -588,7 +592,7 @@ async function start() {
   };
   const onFoot = $('optStart').value === 'foot';
   launch = onFoot ? createLaunch() : null;
-  sinceLift = 99;
+  sinceLift = 99; perch = null; hand.left = hand.right = 0;
   pilot = createPilot(x, ground + (onFoot ? 1 : 300), z, heading);
   if (onFoot) { pilot.speed = 0; pilot.vy = 0; }
   target = site.landing ? terrain.local(...site.landing) : null;
@@ -612,20 +616,57 @@ function begin() {
   screen('flying');
 }
 
-function finish(hit = false) {
+// ---------- Accrochage dans un arbre ----------
+let perch = null;
+/** Le pilote ou le milieu de la voile entre dans un houppier ; un bout d'aile qui touche se ferme. */
+function touchTrees() {
+  if (sinceLift < 2 || pilot.y > height(pilot.x, pilot.z) + 45) return;
+  const wing = wingAt.set(0, 7 - PIVOT, 0).applyQuaternion(glider.quaternion), x = pilot.x, y = pilot.y, z = pilot.z;
+  const top = [x + wing.x, y + 7, z + wing.z];
+  const tree = terrain.treeAt(x, y, z) ?? (pilot.reserve ? null : terrain.treeAt(...top));
+  if (tree) {
+    const hard = pilot.vy < -6 || pilot.spin || pilot.stalled;
+    let dx = x - tree.x, dz = z - tree.z;
+    const d = Math.hypot(dx, dz) || 1, out = Math.min(5.5, tree.h * 0.37 + 0.6);
+    dx /= d; dz /= d;
+    perch = { t: 0, hard, from: { x, y, z }, to: { x: tree.x + dx * out, z: tree.z + dz * out } };
+    perch.to.y = Math.max(height(perch.to.x, perch.to.z) + 1.3, tree.y + tree.h - 6.2);   // la voile reste sur la cime
+    return;
+  }
+  if (pilot.collapse || pilot.reserve) return;
+  for (const side of [-1, 1]) {
+    if (terrain.treeAt(top[0] + Math.cos(pilot.heading) * 4.6 * side, top[1] - 1.2, top[2] + Math.sin(pilot.heading) * 4.6 * side)) {
+      pilot.collapse = side; pilot.collapseTime = 1.5;
+    }
+  }
+}
+/** Suspendu sous la voile accrochée : arrivée freinée par les branches, puis balancement qui s'éteint. */
+function hang(dt) {
+  perch.t += dt;
+  const k = 1 - Math.exp(-3.2 * perch.t), swing = Math.exp(-0.9 * perch.t) * Math.sin(perch.t * 2.6);
+  for (const a of ['x', 'y', 'z']) pilot[a] = perch.from[a] + (perch.to[a] - perch.from[a]) * k;
+  pilot.vx = pilot.vy = pilot.vz = pilot.speed = 0;
+  pilot.bank = 0.22 * swing; pilot.pitch = -0.3 * swing;
+  if (perch.t > 4.5) {
+    finish(perch.hard
+      ? { grade: 'crash', title: 'Choc dans les arbres', text: 'Trop vite dans les branches. Si l\'arbre est inévitable : ailes à plat, face au vent, jambes serrées, bras devant le visage.' }
+      : { grade: 'tree', title: 'Perché !', text: 'Accroché dans un arbre. En vrai : ne te détache pas, assure-toi au tronc si tu peux, et appelle le 112. On ne descend jamais seul.' });
+  }
+}
+
+function finish(hit = null) {
   const g = height(pilot.x, pilot.z), D = 15;
   const slope = Math.hypot(height(pilot.x + D, pilot.z) - height(pilot.x - D, pilot.z),
     height(pilot.x, pilot.z + D) - height(pilot.x, pilot.z - D)) / (2 * D);
   const water = slope < 0.01 && isWater();
-  const r = hit ? { grade: 'crash', title: 'Collision', text: 'Tu as touché un bâtiment. Garde de la marge et choisis un terrain dégagé.' }
-    : judgeLanding(pilot, slope, water);
+  const r = hit ?? judgeLanding(pilot, slope, water);
   if (!hit) pilot.y = g;
   screen('result');
   $('resultTitle').textContent = r.title;
   $('resultText').textContent = r.text;
   let line = `Temps de vol ${Math.floor(stats.time / 60)} min ${Math.floor(stats.time % 60)} s · ` +
     `altitude max ${Math.round(stats.maxAlt)} m · ${(stats.distance / 1000).toFixed(1)} km parcourus`;
-  if (target && r.grade !== 'crash' && !water) {
+  if (target && !hit && r.grade !== 'crash' && !water) {
     line += ` · à ${Math.round(Math.hypot(pilot.x - target.x, pilot.z - target.z))} m de la cible`;
   }
   $('resultStats').textContent = line;
@@ -684,7 +725,7 @@ function hud(air, agl) {
   }
   $('shift').style.setProperty('--s', c.shift);
   const low = Math.min(c.left, c.right);
-  const text = launch ? LAUNCH_HELP()
+  const text = perch ? 'Accroché dans un arbre !' : launch ? LAUNCH_HELP()
     : pilot.reserve ? 'Parachute de secours ouvert'
     : pilot.stalled ? 'DÉCROCHAGE : remonte les mains !'
     : pilot.spin ? `VRILLE : relève la main ${pilot.spin < 0 ? 'gauche' : 'droite'} !`
@@ -812,8 +853,10 @@ function frame(now) {
         launch.stuck = launch.up && launch.run > 5.5 ? (launch.stuck ?? 0) + dt : 0;
         pilot.y = height(pilot.x, pilot.z) + 1;
       }
-    } else {
+    } else if (perch) hang(dt);
+    else {
       step(pilot, c, air, dt);
+      touchTrees();
       sinceLift += dt;
       stats.time += dt;
       stats.distance += Math.hypot(pilot.x - px, pilot.z - pz);
@@ -825,15 +868,17 @@ function frame(now) {
     stride += pace * 1.9 * dt;
     glider.userData.pose({
       ...c, collapse: pilot.collapse, reserve: pilot.reserve, ears: pilot.ears, front: pilot.front,
-      stall: pilot.stalled, spin: pilot.spin, pitch: pilot.pitch,
+      stall: pilot.stalled || !!perch, spin: pilot.spin, pitch: pilot.pitch,
       legs: !!launch || agl < 18, stride, effort: Math.min(1, pace / 5),
       lay: launch ? 1 - launch.wing : 0, slope: incline,
     });
     hud(air, Math.max(0, agl));
     updateAudio(dt);
     updateClouds();
-    if (!launch && sinceLift > 1 && pilot.y - 1 < buildings.topAt(pilot.x, pilot.z)) finish(true);
-    else if (!launch && agl <= 0) {
+    if (!launch && !perch && sinceLift > 1 && pilot.y - 1 < buildings.topAt(pilot.x, pilot.z)) {
+      finish({ grade: 'crash', title: 'Collision', text: 'Tu as touché un bâtiment. Garde de la marge et choisis un terrain dégagé.' });
+    }
+    else if (!launch && !perch && state === 'flying' && agl <= 0) {
       const speed = Math.hypot(pilot.vx, pilot.vz);
       if (sinceLift < 6 && pilot.vy > -4 && !pilot.reserve) {   // simple rebond : on continue à courir
         launch = { ...createLaunch(), wing: 1, up: true, run: Math.min(speed, 8) };
@@ -891,5 +936,5 @@ window.onBack = () => {
   if (state === 'flying') screen('paused'); else menu();
   return true;
 };
-window.game = { get launch() { return launch; }, get state() { return state; }, get pilot() { return pilot; }, get terrain() { return terrain; }, get weather() { return weather; }, get buildings() { return buildings; }, get airView() { return airView; }, get forest() { return forest; }, renderer };
+window.game = { get launch() { return launch; }, get state() { return state; }, get pilot() { return pilot; }, get terrain() { return terrain; }, get weather() { return weather; }, get buildings() { return buildings; }, get airView() { return airView; }, get perch() { return perch; }, get forest() { return forest; }, renderer };
 requestAnimationFrame(frame);

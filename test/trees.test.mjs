@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { treeModels, KIND } from '../app/src/main/assets/www/trees.js';
+import { treeModels, KIND, inCrown } from '../app/src/main/assets/www/trees.js';
 
 test('modèles d\'arbres : un par espèce, dans le cadre de prise de vue, assez légers', () => {
   const models = treeModels();
@@ -13,4 +13,14 @@ test('modèles d\'arbres : un par espèce, dans le cadre de prise de vue, assez 
       assert.ok(Math.hypot(x, z) < 0.62 && y > -0.1 && y < 1.08, `${x} ${y} ${z}`);
     }
   }
+});
+
+test('accrochage : dans le houppier oui, à côté, au-dessus ou dans un buisson non', () => {
+  const tree = [100, 500, -50, 15];
+  for (const kind of [...KIND.spruce, ...KIND.leafy]) {
+    assert.ok(inCrown(100.5, 510, -50, tree, kind));
+    assert.ok(!inCrown(109, 510, -50, tree, kind) && !inCrown(100, 515.5, -50, tree, kind));
+  }
+  assert.ok(!inCrown(102, 501.5, -50, tree, KIND.leafy[0]), 'on passe sous un feuillu');
+  assert.ok(!inCrown(100, 501, -50, [100, 500, -50, 3], KIND.bush[0]));
 });

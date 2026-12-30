@@ -1,7 +1,7 @@
 // Relief et photos aériennes chargés par tuiles autour du pilote.
 import * as THREE from './three.module.js';
 import { loadImage } from './imagery.js';
-import { KIND } from './trees.js';
+import { KIND, inCrown } from './trees.js';
 import { terrainMaterial } from './atmosphere.js';
 
 const R = 6378137;
@@ -208,6 +208,20 @@ export class Terrain {
       if (n.mesh?.visible) n.mesh.children.forEach(t => visit(t.geometry)); else n.children?.forEach(go);
     };
     this.roots.forEach(go);
+  }
+
+  /** Arbre dont le houppier contient ce point : { x, y, z, h }, ou null. */
+  treeAt(x, y, z) {
+    let hit = null;
+    this.eachForest(x, z, 10, g => {
+      const t = g.attributes.aTree.array, info = g.attributes.aTint.array;
+      for (let i = 0; i < t.length && !hit; i += 4) {
+        if (Math.abs(t[i] - x) > 9 || Math.abs(t[i + 2] - z) > 9 || y > t[i + 1] + t[i + 3]) continue;
+        const code = info[i + 3], tree = [t[i], t[i + 1], t[i + 2], t[i + 3]];
+        if (inCrown(x, y, z, tree, Math.floor(code) % 16, 0.88 + 0.28 * (code % 1))) hit = { x: tree[0], y: tree[1], z: tree[2], h: tree[3] };
+      }
+    });
+    return hit;
   }
 
   /**
