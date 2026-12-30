@@ -1,6 +1,6 @@
 // Choix des photos aériennes selon le pays, avec le satellite mondial en secours.
 // Zones [sud, ouest, nord, est]. max : dernier niveau de zoom servi par la source.
-const FRANCE = [[41.3, -5.3, 51.2, 9.7], [-21.5, 55.1, -20.8, 55.9], [15.8, -61.9, 16.6, -60.9],
+export const FRANCE = [[41.3, -5.3, 51.2, 9.7], [-21.5, 55.1, -20.8, 55.9], [15.8, -61.9, 16.6, -60.9],
   [14.3, -61.3, 15, -60.7], [2, -54.7, 5.9, -51.5], [-13.1, 44.9, -12.6, 45.4]];
 const SOURCES = [
   { id: 'fr', max: 19, boxes: FRANCE, credit: '© IGN' },
@@ -20,7 +20,7 @@ export const loadImage = url => new Promise(resolve => {
   img.src = url;
 });
 
-const tileLat = (z, y) => Math.atan(Math.sinh(Math.PI * (1 - 2 * y / 2 ** z))) * 180 / Math.PI;
+export const tileLat = (z, y) => Math.atan(Math.sinh(Math.PI * (1 - 2 * y / 2 ** z))) * 180 / Math.PI;
 const covers = (source, lat, lon) => !source.boxes
   || source.boxes.some(([s, w, n, e]) => lat > s && lat < n && lon > w && lon < e);
 

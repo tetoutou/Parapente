@@ -1,13 +1,14 @@
 // Relief et photos aériennes chargés par tuiles autour du pilote.
 import * as THREE from './three.module.js';
-import { loadImage } from './imagery.js';
+import { loadDem, sample } from './dem.js';
 import { KIND, inCrown } from './trees.js';
 import { terrainMaterial } from './atmosphere.js';
 
 const R = 6378137;
 const WORLD = 2 * Math.PI * R;
 const ROOT_ZOOM = 11;
-const DEM_ZOOM = 14;
+const DEM_ZOOM = 14;          // relief courant : un point tous les 7 m environ
+const FINE_ZOOM = 16;         // près du pilote, là où le LiDAR existe : moins de 2 m
 const GRID = 32;
 
 function pixels(img) {
@@ -16,14 +17,6 @@ function pixels(img) {
   const ctx = c.getContext('2d', { willReadFrequently: true });
   ctx.drawImage(img, 0, 0, 256, 256);
   return ctx.getImageData(0, 0, 256, 256).data;
-}
-
-function sample(d, u, v) {
-  const fx = Math.min(254.999, Math.max(0, u * 256 - 0.5));
-  const fy = Math.min(254.999, Math.max(0, v * 256 - 0.5));
-  const i = fx | 0, j = fy | 0, a = fx - i, b = fy - j;
-  const at = (x, y) => d[y * 256 + x];
-  return (at(i, j) * (1 - a) + at(i + 1, j) * a) * (1 - b) + (at(i, j + 1) * (1 - a) + at(i + 1, j + 1) * a) * b;
 }
 
 export class Terrain {
@@ -38,8 +31,10 @@ export class Terrain {
     scene.add(this.group);
     this.k = Math.cos(lat * Math.PI / 180);
     [this.ox, this.oy] = this.mercator(lat, lon);
-    this.dems = new Map();      // clé -> Float32Array (ou null si absente)
+    this.dems = new Map();      // clé -> Float32Array (ou false : rien de plus fin ici)
     this.pending = new Map();
+    this.recent = [FINE_ZOOM, DEM_ZOOM].map(zoom => ({ zoom, n: 2 ** zoom, x: NaN, y: NaN, d: null, count: -1 }));
+    this.lidar = false;
     this.queue = [];
     this.loading = 0;
     this.disposed = false;
@@ -81,13 +76,12 @@ export class Terrain {
     const key = `${z}/${x}/${y}`;
     if (this.dems.has(key)) return Promise.resolve(this.dems.get(key));
     if (!this.pending.has(key)) {
-      this.pending.set(key, loadImage(`dem/${key}`).then(img => {
+      this.pending.set(key, loadDem(z, x, y).then(d => {
         this.pending.delete(key);
-        if (!img) return null;           // on réessaiera
-        const p = pixels(img), h = new Float32Array(65536);
-        for (let i = 0; i < 65536; i++) h[i] = p[i * 4] * 256 + p[i * 4 + 1] + p[i * 4 + 2] / 256 - 32768;
-        this.dems.set(key, h);
-        return h;
+        if (d === null) return null;     // on réessaiera
+        this.dems.set(key, d && d.h);
+        if (d && z >= DEM_ZOOM) this.lidar = d.lidar > 0.5;
+        return d && d.h;
       }));
     }
     return this.pending.get(key);
@@ -100,23 +94,25 @@ export class Terrain {
       const t = this.tileOf(DEM_ZOOM, x + dx * radius, z + dz * radius);
       jobs.push(this.dem(DEM_ZOOM, t.x, t.y));
     }
+    const t = this.tileOf(FINE_ZOOM, x, z);
+    jobs.push(this.dem(FINE_ZOOM, t.x, t.y));
     await Promise.all(jobs);
   }
 
   /** Altitude du sol ; utilise la tuile la plus précise déjà chargée. */
   heightAt(x, z) {
-    // Cas courant : même tuile précise qu'à l'appel précédent.
-    const n = 2 ** DEM_ZOOM;
-    const tx = ((x / this.k + this.ox) + WORLD / 2) / WORLD * n, ty = (WORLD / 2 - (this.oy - z / this.k)) / WORLD * n;
-    const fx = Math.floor(tx), fy = Math.floor(ty);
-    if (fx === this.lastX && fy === this.lastY) return sample(this.lastDem, tx - fx, ty - fy);
-    for (let zoom = DEM_ZOOM; zoom >= ROOT_ZOOM; zoom--) {
-      const t = this.tileOf(zoom, x, z);
-      const d = this.dems.get(`${zoom}/${t.x}/${t.y}`);
-      if (d) {
-        if (zoom === DEM_ZOOM) { this.lastX = t.x; this.lastY = t.y; this.lastDem = d; }
-        return sample(d, t.u, t.v);
+    const a = ((x / this.k + this.ox) + WORLD / 2) / WORLD, b = (WORLD / 2 - (this.oy - z / this.k)) / WORLD;
+    for (const r of this.recent) {       // même tuile qu'à l'appel précédent, le plus souvent
+      const tx = a * r.n, ty = b * r.n, fx = Math.floor(tx), fy = Math.floor(ty);
+      if (fx !== r.x || fy !== r.y || this.dems.size !== r.count) {
+        r.x = fx; r.y = fy; r.count = this.dems.size;
+        r.d = this.dems.get(`${r.zoom}/${fx}/${fy}`);
       }
+      if (r.d) return sample(r.d, tx - fx, ty - fy);
+    }
+    for (let zoom = DEM_ZOOM - 1; zoom >= ROOT_ZOOM; zoom--) {
+      const t = this.tileOf(zoom, x, z), d = this.dems.get(`${zoom}/${t.x}/${t.y}`);
+      if (d) return sample(d, t.u, t.v);
     }
     return 0;
   }
@@ -130,11 +126,16 @@ export class Terrain {
 
   async build(n) {
     n.state = 'loading';
-    const dz = Math.min(n.z, DEM_ZOOM), m = 2 ** (n.z - dz);
-    let [d, img] = await Promise.all([
-      this.dem(dz, Math.floor(n.x / m), Math.floor(n.y / m)),
-      this.source.tile(n.z, n.x, n.y, n.z > 17),
-    ]);
+    const load = zoom => { const k = 2 ** (n.z - zoom); return this.dem(zoom, Math.floor(n.x / k), Math.floor(n.y / k)); };
+    let dz = n.z > FINE_ZOOM ? FINE_ZOOM : Math.min(n.z, DEM_ZOOM);
+    const ground = async () => {
+      const h = await load(dz);
+      if (h !== false) return h;
+      dz = DEM_ZOOM;
+      return load(dz);
+    };
+    let [d, img] = await Promise.all([ground(), this.source.tile(n.z, n.x, n.y, n.z > 17)]);
+    const m = 2 ** (n.z - dz);
     if (this.disposed || n.state !== 'loading') return;
     if (!d) { n.state = 'failed'; n.retryAt = performance.now() + 5000; this.failures++; return; }
 
@@ -328,10 +329,14 @@ export class Terrain {
   update(x, z, detail = 1.3) {
     this.queue.length = 0;
     this.roots.forEach(n => this.visit(n, x, z, detail));
-    this.queue.sort((a, b) => a.n.z - b.n.z || a.dist - b.dist);
+    // Le fond du paysage, puis ce qui paraît le plus grossier vu d'ici : d'abord sous les pieds, puis de plus en plus loin.
+    const rank = ({ n, dist }) => n.z === ROOT_ZOOM ? -1 : dist / (n.x1 - n.x0);
+    this.queue.sort((a, b) => rank(a) - rank(b) || a.n.z - b.n.z || a.dist - b.dist);
     this.pump();
     const t = this.tileOf(DEM_ZOOM, x, z);
     this.dem(DEM_ZOOM, t.x, t.y);
+    const f = this.tileOf(FINE_ZOOM, x, z);
+    this.dem(FINE_ZOOM, f.x, f.y);
   }
 
   pump() {
@@ -341,6 +346,13 @@ export class Terrain {
       this.loading++;
       this.build(n).finally(() => { this.loading--; if (!this.disposed) this.pump(); });
     }
+  }
+
+  /** Zoom de la tuile affichée à cet endroit (0 : rien). */
+  shownAt(x, z) {
+    let n = this.roots.find(r => x >= r.x0 && x < r.x1 && z >= r.z0 && z < r.z1);
+    while (n && !n.mesh?.visible) n = n.children?.find(c => x >= c.x0 && x < c.x1 && z >= c.z0 && z < c.z1);
+    return n ? n.z : 0;
   }
 
   get busy() { return this.loading + this.queue.length; }

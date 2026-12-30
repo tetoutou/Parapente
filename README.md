@@ -24,12 +24,13 @@ Pour reconstruire (Go nécessaire, donne aussi la version Linux) : `./desktop/bu
 Une vraie sellette et de vraies commandes de frein peuvent piloter le jeu sur ordinateur, avec un petit
 boîtier USB à fabriquer : [matériel, câblage, montage et réglage](simulateur/README.md).
 
-## État : prototype (0.12)
+## État : prototype (0.13)
 
 - Décollage de n'importe où dans le monde, choisi sur une carte ou par une recherche
 - Décollage à pied (gonflage, temporisation, course) ou treuillé
 - Sellette, en penchant le téléphone ou au curseur
 - Vent réel en direct : vitesse, direction et rafales de la balise la plus représentative, ou prévision météo à défaut
+- Relief LiDAR HD de l'IGN en France : un point tous les 2 m environ près du pilote
 - Écoulement de l'air autour du relief : ascendance de pente, accélération sur les crêtes, rotors sous le vent
 - 5 sites prêts : Col de la Forclaz, Saint-Hilaire-du-Touvet, Puy de Dôme, Dune du Pilat, Millau
 - Freins gauche et droit, accélérateur, oreilles, arrondi, parachute de secours
@@ -54,7 +55,7 @@ Les positions des décollages et atterrissages sont approximatives.
 
 ## Installer
 
-**[Télécharger parapente-0.12.apk](https://github.com/tetoutou/Parapente/raw/main/apk/parapente-0.12.apk)**
+**[Télécharger parapente-0.13.apk](https://github.com/tetoutou/Parapente/raw/main/apk/parapente-0.13.apk)**
 
 Autre possibilité, pour la toute dernière version :
 Onglet **Actions** du dépôt → dernier lancement « APK » → `parapente-apk`, à décompresser,
@@ -105,5 +106,6 @@ La première proposition envisageait Unity ; ce choix permet un prototype léger
 | Vent réel, prévision | [MET Norway](https://api.met.no/) | CC BY 4.0 |
 | Bâtiments | [OpenFreeMap](https://openfreemap.org/) | © OpenMapTiles, © OpenStreetMap (ODbL) |
 | Recherche de lieux | [Nominatim](https://nominatim.org/) | © OpenStreetMap, ODbL, une requête à la fois |
-| Relief | [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) (Mapzen) | [Attributions des sources](https://github.com/tilezen/joerd/blob/master/docs/attribution.md) |
+| Relief (France) | [LiDAR HD et RGE ALTI](https://geoservices.ign.fr/lidarhd) (IGN) | Licence Ouverte Etalab 2.0, © IGN |
+| Relief (ailleurs, et au loin) | [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) (Mapzen) | [Attributions des sources](https://github.com/tilezen/joerd/blob/master/docs/attribution.md) |
 | Moteur 3D | [three.js](https://threejs.org/) | MIT |

@@ -35,6 +35,7 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -182,13 +183,31 @@ public class MainActivity extends Activity implements SensorEventListener {
         }
     }
 
+    /** Adresse d'une tuile. {bbox} : emprise en mètres (EPSG:3857) ; {px} : taille demandée. */
+    private static String tileUrl(String template, String z, String x, String y) {
+        double half = 20037508.342789244;
+        int zoom = Integer.parseInt(z);
+        double size = 2 * half / Math.pow(2, zoom);
+        double west = Integer.parseInt(x) * size - half;
+        double north = half - Integer.parseInt(y) * size;
+        String bbox = String.format(Locale.ROOT, "%.3f,%.3f,%.3f,%.3f", west, north - size, west + size, north);
+        return template.replace("{z}", z).replace("{x}", x).replace("{y}", y)
+                .replace("{px}", zoom <= 13 ? "128" : "256").replace("{bbox}", bbox);
+    }
+
     private WebResourceResponse tile(String source, String z, String x, String y) throws IOException {
         File file = new File(getCacheDir(), "tiles/" + source + "_" + z + "_" + x + "_" + y);
         if (!file.exists()) {
-            download(sources.optString(source).replace("{z}", z).replace("{x}", x).replace("{y}", y), file);
+            download(tileUrl(sources.optString(source), z, x, y), file);
+        }
+        boolean grid = source.equals("lidar") || source.equals("rge");
+        // Altitudes brutes : toute autre taille est un message d'erreur, à ne pas garder.
+        if (grid && file.length() != 65536 && file.length() != 262144) {
+            file.delete();
+            throw new IOException("relief illisible");
         }
         file.setLastModified(System.currentTimeMillis());
-        String type = source.equals("dem") || source.equals("plan") ? "image/png" : "image/jpeg";
+        String type = grid ? "application/octet-stream" : source.equals("dem") || source.equals("plan") ? "image/png" : "image/jpeg";
         return new WebResourceResponse(type, null, new FileInputStream(file));
     }
 
@@ -209,7 +228,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
         connection.setConnectTimeout(10000);
         connection.setReadTimeout(20000);
-        connection.setRequestProperty("User-Agent", "parapente-game/0.12");
+        connection.setRequestProperty("User-Agent", "parapente-game/0.13");
         return connection;
     }
 

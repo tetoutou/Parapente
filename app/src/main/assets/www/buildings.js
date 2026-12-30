@@ -161,7 +161,7 @@ class Volume {
  * Renvoie l'altitude à partir de laquelle on le survole.
  */
 export function addBuilding(v, { outer, holes, height, base }, ground, low, wall, roof) {
-  const size = Math.abs(area2(outer)) / 2, foot = base ? ground + base : low - 1.5, top = ground + height;
+  const size = Math.abs(area2(outer)) / 2, foot = base ? ground + base : low - 3, top = ground + height;
   const box = fitRectangle(outer);
   const small = !holes.length && !base && height <= 16;
   if (small && size < 900 && box.fill > 0.78 && box.w > 1.2) {

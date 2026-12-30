@@ -13,14 +13,24 @@ TILES = json.loads((ROOT / "tiles.json").read_text())
 SEARCH = "https://nominatim.openstreetmap.org/search?format=json&limit=1&accept-language=fr&"
 WIND = "https://api.openwindmap.org/v1/live-with-meta/"
 METEO = "https://api.met.no/weatherapi/locationforecast/2.0/compact?"
+GRIDS = ("lidar", "rge")          # altitudes brutes : toute autre taille est un message d'erreur
 CACHE = Path(tempfile.gettempdir()) / "parapente-tiles"
 CACHE.mkdir(exist_ok=True)
 
 
 def fetch(url):
-    request = urllib.request.Request(url, headers={"User-Agent": "parapente-game/0.12"})
+    request = urllib.request.Request(url, headers={"User-Agent": "parapente-game/0.13"})
     with urllib.request.urlopen(request, timeout=20) as r:
         return r.read()
+
+
+def tile_url(template, z, x, y):
+    """{bbox} : emprise en mètres (EPSG:3857) ; {px} : taille demandée."""
+    half = 20037508.342789244
+    size = 2 * half / 2 ** z
+    west, north = x * size - half, half - y * size
+    bbox = f"{west:.3f},{north - size:.3f},{west + size:.3f},{north:.3f}"
+    return template.format(z=z, x=x, y=y, bbox=bbox, px=128 if z <= 13 else 256)
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
@@ -46,7 +56,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 if cached.exists():
                     data = cached.read_bytes()
                 else:
-                    data = fetch(TILES[parts[0]].format(z=parts[1], x=parts[2], y=parts[3]))
+                    data = fetch(tile_url(TILES[parts[0]], *map(int, parts[1:])))
+                    if parts[0] in GRIDS and len(data) not in (65536, 262144):
+                        raise OSError("relief illisible")
                     partial = f"{cached}.{os.urandom(4).hex()}"
                     Path(partial).write_bytes(data)
                     os.replace(partial, cached)

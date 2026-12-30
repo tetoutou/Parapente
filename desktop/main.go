@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"net"
 	"net/http"
 	"net/url"
@@ -17,6 +18,7 @@ import (
 	"regexp"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -27,7 +29,7 @@ var assets embed.FS
 
 const (
 	address    = "127.0.0.1:47813" // fixe, pour que les réglages soient retrouvés
-	agent      = "parapente-game/0.12"
+	agent      = "parapente-game/0.13"
 	cacheLimit = 2 << 30
 	windAPI    = "https://api.openwindmap.org/v1/live-with-meta/"
 	meteoAPI   = "https://api.met.no/weatherapi/locationforecast/2.0/compact?"
@@ -78,6 +80,22 @@ func (g *game) fetch(address string) ([]byte, error) {
 	return io.ReadAll(io.LimitReader(response.Body, 32<<20))
 }
 
+// tileURL remplit l'adresse d'une tuile. {bbox} : emprise en mètres (EPSG:3857) ; {px} : taille demandée.
+func tileURL(template, z, x, y string) string {
+	zoom, _ := strconv.Atoi(z)
+	column, _ := strconv.Atoi(x)
+	row, _ := strconv.Atoi(y)
+	const half = 20037508.342789244
+	size := 2 * half / math.Pow(2, float64(zoom))
+	west, north := float64(column)*size-half, half-float64(row)*size
+	px := "256"
+	if zoom <= 13 {
+		px = "128"
+	}
+	return strings.NewReplacer("{z}", z, "{x}", x, "{y}", y, "{px}", px,
+		"{bbox}", fmt.Sprintf("%.3f,%.3f,%.3f,%.3f", west, north-size, west+size, north)).Replace(template)
+}
+
 func (g *game) tile(source, z, x, y string) ([]byte, error) {
 	file := filepath.Join(g.cache, source+"_"+z+"_"+x+"_"+y)
 	if data, err := os.ReadFile(file); err == nil {
@@ -85,9 +103,13 @@ func (g *game) tile(source, z, x, y string) ([]byte, error) {
 		os.Chtimes(file, now, now)
 		return data, nil
 	}
-	data, err := g.fetch(strings.NewReplacer("{z}", z, "{x}", x, "{y}", y).Replace(g.sources[source]))
+	data, err := g.fetch(tileURL(g.sources[source], z, x, y))
 	if err != nil {
 		return nil, err
+	}
+	// Altitudes brutes : toute autre taille est un message d'erreur, à ne pas garder.
+	if (source == "lidar" || source == "rge") && len(data) != 65536 && len(data) != 262144 {
+		return nil, fmt.Errorf("relief illisible : %d octets", len(data))
 	}
 	// Écriture à part puis renommage : jamais de tuile à moitié écrite dans le cache.
 	if partial, err := os.CreateTemp(g.cache, "partial"); err == nil {

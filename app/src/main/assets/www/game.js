@@ -605,10 +605,11 @@ async function start() {
   $('ears').classList.remove('on');
   show('targetLabel', !!target); show('targetBox', !!target);
   terrain.update(x, z, detail());
+  waiting = performance.now();
   airView.show(airOn);
 }
 
-let began = 0;
+let began = 0, waiting = 0;
 function begin() {
   began = performance.now();
   if (simuNow) cameraMode = 1;          // en sellette, on voit par les yeux du pilote
@@ -833,7 +834,9 @@ function frame(now) {
     }
   }
   if (state === 'loading' && pilot && terrain) {
-    const done = terrain.ready && terrain.busy < 12;
+    // On part dès que le sol est net ici ; le reste du paysage continue d'arriver.
+    const sharp = terrain.shownAt(pilot.x, pilot.z);
+    const done = terrain.ready && (terrain.busy < 12 || sharp >= 17 || (sharp >= 14 && now - waiting > 15000));
     $('loadingText').textContent = terrain.failures > 5 && !terrain.ready
       ? 'Le réseau répond mal, nouvelle tentative…' : `${terrain.photos} photos aériennes chargées`;
     if (done) begin();

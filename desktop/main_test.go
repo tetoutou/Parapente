@@ -65,6 +65,33 @@ func TestServe(t *testing.T) {
 	}
 }
 
+func TestTileURL(t *testing.T) {
+	if got := tileURL("{z}/{x}/{y} {px} {bbox}", "1", "1", "0"); got != "1/1/0 128 0.000,0.000,20037508.343,20037508.343" {
+		t.Fatal(got)
+	}
+	if got := tileURL("{px}", "14", "0", "0"); got != "256" {
+		t.Fatal(got)
+	}
+}
+
+func TestBadGridIsNotKept(t *testing.T) {
+	size := 100
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write(make([]byte, size)) }))
+	defer upstream.Close()
+	g, err := newGame(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.sources["lidar"] = upstream.URL
+	if _, err := g.tile("lidar", "14", "1", "1"); err == nil {
+		t.Fatal("un message d'erreur a été pris pour du relief")
+	}
+	size = 262144
+	if data, err := g.tile("lidar", "14", "1", "1"); err != nil || len(data) != size {
+		t.Fatal(err, len(data))
+	}
+}
+
 func TestStopsWhenWindowCloses(t *testing.T) {
 	g, err := newGame(t.TempDir())
 	if err != nil {
