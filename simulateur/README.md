@@ -8,13 +8,16 @@ le jeu apprend ensuite tes gestes en une minute.
 >   garantit la charge pour une personne en mouvement. Pas de barre de traction de porte, pas de plafond en plâtre.
 > - Assis, tes pieds doivent toujours pouvoir toucher le sol. Rien de dur ni de pointu autour.
 > - **Retire le parachute de secours** de la sellette et mets une fausse poignée.
+> - **Un levier lâché revient très vite, à hauteur de visage.** Entoure sa course et le sandow d'un capot fixe avant
+>   d'installer quelqu'un. Écrous autofreinés, et un câble de sécurité entre chaque module et le portique.
+> - Garde au moins 10 cm entre les commandes et les sangles de la sellette, même penché à fond.
 > - Utilise une vieille sellette. Si c'est celle avec laquelle tu voles, ne la perce pas, ne la modifie pas,
 >   et fais-la contrôler avant de revoler.
 > - Au début, ne t'installe pas seul. Fais des pauses : des sangles qui serrent les cuisses longtemps sont dangereuses.
 
 ## Matériel
 
-Prix indicatifs, hors sellette, portique et écran : environ 40 à 70 €.
+Prix indicatifs, hors sellette, portique, écran, bois et visserie : environ 40 à 70 €. Compte plutôt 150 € en tout.
 
 | Quantité | Pièce | Rôle |
 |---|---|---|
