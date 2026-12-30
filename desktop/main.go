@@ -27,7 +27,7 @@ var assets embed.FS
 
 const (
 	address    = "127.0.0.1:47813" // fixe, pour que les réglages soient retrouvés
-	agent      = "parapente-game/0.8"
+	agent      = "parapente-game/0.9"
 	cacheLimit = 2 << 30
 	windAPI    = "https://api.openwindmap.org/v1/live-with-meta/"
 	meteoAPI   = "https://api.met.no/weatherapi/locationforecast/2.0/compact?"

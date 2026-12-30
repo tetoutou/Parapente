@@ -86,7 +86,13 @@ export async function photosFor(lat, lon) {
     if (covers(s, lat, lon) && await compose([s], z, x, y, false)) { first = s; break; }
   }
   const chain = [...(first ? [first] : []), ...SOURCES.filter(s => s !== first), WORLD];
-  return { credit: (first ?? WORLD).credit, tile: (tz, tx, ty) => compose(chain, tz, tx, ty, true) };
+  const sharp = chain.filter(s => s.boxes);
+  return {
+    credit: (first ?? WORLD).credit,
+    max: (first ?? WORLD).max,
+    /** fine : seulement les vraies photos, jamais le satellite agrandi. */
+    tile: (tz, tx, ty, fine) => compose(fine ? sharp : chain, tz, tx, ty, true),
+  };
 }
 
 /** Tuiles de la carte de choix du site. */

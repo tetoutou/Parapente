@@ -4,6 +4,8 @@ import { Terrain } from './terrain.js';
 import { createGlider } from './glider.js';
 import { SITES } from './sites.js';
 import { photosFor } from './imagery.js';
+import { SUN, shared, quality, createSky, cloudMaterials } from './atmosphere.js';
+import { Grass } from './grass.js';
 import { PickMap } from './map.js';
 import { Calibration, STEPS, readSimulator, recentre, complete } from './simu.js';
 import { realWinds, refresh, compassPoint } from './wind.js';
@@ -18,22 +20,12 @@ const renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: true, p
 renderer.setPixelRatio(Math.min(devicePixelRatio, DESKTOP ? 2 : 1.75));
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(65, 1, 0.3, 200000);
-scene.fog = new THREE.FogExp2(0xaec8e0, 0.000035);
+scene.fog = new THREE.FogExp2(0xaec8e0, 0.000045);
 const sun = new THREE.DirectionalLight(0xfff0d8, 2.4);
-sun.position.set(-25, 60, 30);
+sun.position.copy(SUN).multiplyScalar(100);
 scene.add(new THREE.HemisphereLight(0xcfe4ff, 0x4a5a35, 1.5), sun);
 
-const sky = new THREE.Mesh(new THREE.SphereGeometry(150000, 32, 16), new THREE.ShaderMaterial({
-  side: THREE.BackSide, fog: false, depthWrite: false,
-  vertexShader: 'varying vec3 d;void main(){d=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-  fragmentShader: `varying vec3 d;
-  float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
-  float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}
-  float fbm(vec2 p){float s=0.,a=.5;for(int k=0;k<4;k++){s+=a*n(p);p*=2.03;a*=.5;}return s;}
-  void main(){float y=max(d.y,0.);vec3 c=mix(vec3(.68,.78,.88),vec3(.16,.38,.72),pow(y,.45));
-  float cl=smoothstep(.55,.8,fbm(d.xz/(y+.12)*2.2+3.))*smoothstep(.015,.12,y);
-  gl_FragColor=vec4(mix(c,vec3(.96),cl*.6),1.);}`,
-}));
+const sky = createSky();
 scene.add(sky);
 
 // Reflets du ciel sur le casque et le tissu.
@@ -41,7 +33,7 @@ scene.add(sky);
   const env = new THREE.Scene();
   env.add(new THREE.Mesh(new THREE.SphereGeometry(10, 32, 16), new THREE.ShaderMaterial({
     side: THREE.BackSide,
-    vertexShader: sky.material.vertexShader,
+    vertexShader: 'varying vec3 d;void main(){d=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
     fragmentShader: `varying vec3 d;void main(){vec3 up=mix(vec3(.75,.83,.92),vec3(.2,.42,.75),max(d.y,0.));
       gl_FragColor=vec4(mix(vec3(.22,.26,.18),up,smoothstep(-.15,.05,d.y)),1.);}`,
   })));
@@ -51,27 +43,13 @@ scene.add(sky);
   pmrem.dispose();
 }
 
+let grass = null;
 const glider = createGlider();
 glider.visible = false;
 scene.add(glider);
 
 // Cumulus : ils marquent le sommet des thermiques.
-const puff = (() => {
-  const c = document.createElement('canvas');
-  c.width = c.height = 128;
-  const g = c.getContext('2d');
-  for (let i = 0; i < 26; i++) {
-    const x = 34 + (i * 37) % 60, y = 56 + (i * 23) % 26, r = 14 + (i * 13) % 18;
-    const grad = g.createRadialGradient(x, y, 0, x, y, r);
-    grad.addColorStop(0, 'rgba(255,255,255,.55)');
-    grad.addColorStop(1, 'rgba(255,255,255,0)');
-    g.fillStyle = grad;
-    g.fillRect(0, 0, 128, 128);
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return new THREE.SpriteMaterial({ map: tex, depthWrite: false, opacity: 0.9 });
-})();
+const puffs = cloudMaterials();
 const clouds = new THREE.Group();
 scene.add(clouds);
 let cloudKey = '';
@@ -82,13 +60,15 @@ function updateClouds() {
   clouds.clear();
   if (!weather.thermal) return;
   const wind = windVector(weather.windFrom, weather.windSpeed);
-  for (let a = i - 7; a <= i + 7; a++) for (let b = j - 7; b <= j + 7; b++) {
+  for (let a = i - 11; a <= i + 11; a++) for (let b = j - 11; b <= j + 11; b++) {
     const t = thermalInCell(a, b, weather);
     if (!t) continue;
     const drift = Math.max(0, weather.ceiling - terrain.heightAt(t.x, t.z)) / 5;
-    const s = new THREE.Sprite(puff);
-    s.position.set(t.x + wind.x * drift, weather.ceiling + 90, t.z + wind.z * drift);
-    s.scale.set(t.radius * 3, t.radius * 1.8, 1);
+    const s = new THREE.Sprite(puffs[Math.abs(a * 7 + b * 13) % puffs.length]);
+    const width = t.radius * (4.5 + Math.abs(a * 5 + b * 3) % 4 * 0.7);
+    s.center.set(0.5, 0.1);               // base plate, à l'altitude du plafond
+    s.position.set(t.x + wind.x * drift, weather.ceiling + 60, t.z + wind.z * drift);
+    s.scale.set(width, width * 0.56, 1);
     clouds.add(s);
   }
 }
@@ -514,15 +494,17 @@ function screen(name) {
 }
 
 // Sur ordinateur : relief et photos fins plus loin.
-const detail = () => (DESKTOP && $('optQuality').value === 'high' ? 1.9 : 1.3);
-show('qualityLabel', DESKTOP); show('simuOpen', DESKTOP); show('keysHelp', DESKTOP);
+const fine = () => $('optQuality').value === 'high';
+const detail = () => (fine() ? (DESKTOP ? 1.9 : 1.6) : 1.3);
+show('simuOpen', DESKTOP); show('keysHelp', DESKTOP);
 $('full').onclick = fullscreen;
 if (DESKTOP) {
   $('touchHelp').textContent = '';
   new EventSource('alive');             // le programme s'arrête quand cette connexion se ferme
-  try { $('optQuality').value = localStorage.getItem('quality') ?? 'high'; } catch { /* stockage refusé */ }
-  $('optQuality').onchange = () => { try { localStorage.setItem('quality', $('optQuality').value); } catch { /* stockage refusé */ } };
 }
+$('optQuality').value = DESKTOP ? 'high' : 'normal';
+try { $('optQuality').value = localStorage.getItem('quality') ?? $('optQuality').value; } catch { /* stockage refusé */ }
+$('optQuality').onchange = () => { try { localStorage.setItem('quality', $('optQuality').value); } catch { /* stockage refusé */ } };
 
 async function start() {
   const mine = ++session;
@@ -535,7 +517,10 @@ async function start() {
   const photos = await photosFor(...site.takeoff);
   if (mine !== session) return;
   $('photoCredit').textContent = `Photos : ${photos.credit}`;
-  terrain = new Terrain(scene, ...site.takeoff, photos);
+  quality.fine = fine();
+  terrain = new Terrain(scene, ...site.takeoff, photos, fine() ? 19 : 18);
+  grass?.dispose();
+  grass = fine() ? new Grass(scene, DESKTOP ? 130 : 90, 0.7) : new Grass(scene, 52, 0.85);
   glider.visible = false;
   cloudKey = ''; clouds.clear();
   const took = terrain;
@@ -723,10 +708,43 @@ function updateCamera(dt) {
   camera.lookAt(p.x + camDir.x * 30, p.y - 4, p.z + camDir.z * 30);
 }
 
+/** Ombres de la voile, du pilote et des nuages ; herbe autour du pilote. */
+const wingAt = new THREE.Vector3();
+function updateLight(dt) {
+  const agl = pilot.y - height(pilot.x, pilot.z), up = launch ? launch.wing : 1;
+  wingAt.set(0, 7, 0).applyQuaternion(glider.quaternion).add(glider.position);
+  shared.uWing.value.set(wingAt.x, wingAt.y, wingAt.z, pilot.reserve ? 0 : 0.8 * Math.max(0, up * 2 - 1));
+  shared.uAxis.value.set(Math.cos(pilot.heading), Math.sin(pilot.heading));
+  shared.uPilot.value.copy(glider.position);
+  const wind = windVector(weather.windFrom, weather.windSpeed);
+  shared.uDrift.value.x += wind.x * dt; shared.uDrift.value.y += wind.z * dt;
+  shared.uCover.value = weather.thermal ? 1 : 0;
+  const d = headingVector(pilot.heading);
+  grass.lay.value.set(pilot.x - d.x * 7, 0, pilot.z - d.z * 7, launch ? 1 - up : 0);
+  grass.update(terrain, pilot.x, pilot.z, agl);
+}
+
+// Résolution adaptée à l'appareil : elle baisse si l'image saccade, remonte si tout va bien.
+const FULL = renderer.getPixelRatio();
+let scale = 1, slow = 0, quick = 0, patience = 15000;
+const adaptive = !location.search.includes('net');
+function adapt(ms) {
+  if (!adaptive || state !== 'flying' || ms > 400) return;
+  slow = ms > 38 ? slow + ms : Math.max(0, slow - ms * 2);
+  quick = ms < 18 ? quick + ms : 0;
+  const next = slow > 1500 ? Math.max(0.7, scale - 0.15) : quick > patience ? Math.min(1, scale + 0.15) : scale;
+  if (slow > 1500) patience *= 2;       // évite les allers-retours
+  if (slow > 1500 || quick > patience) slow = quick = 0;
+  if (next === scale) return;
+  scale = next;
+  renderer.setPixelRatio(FULL * scale);
+}
+
 const PIVOT = 4.5;
 let grounded = 0;      // 1 au sol, puis revient à 0 pour fondre la caméra après l'envol
 let last = performance.now(), terrainTimer = 0;
 function frame(now) {
+  adapt(now - last);
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   readPad();
@@ -791,7 +809,9 @@ function frame(now) {
     const swing = new THREE.Vector3(0, PIVOT, 0).applyQuaternion(glider.quaternion);
     glider.position.set(pilot.x, pilot.y + PIVOT, pilot.z).sub(swing);
     updateCamera(dt);
+    updateLight(dt);
   }
+  shared.uTime.value = now / 1000;
   sky.position.copy(camera.position);
   renderer.render(scene, camera);
   requestAnimationFrame(frame);

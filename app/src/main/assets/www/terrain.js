@@ -1,11 +1,11 @@
 // Relief et photos aériennes chargés par tuiles autour du pilote.
 import * as THREE from './three.module.js';
 import { loadImage } from './imagery.js';
+import { terrainMaterial, photoColor } from './atmosphere.js';
 
 const R = 6378137;
 const WORLD = 2 * Math.PI * R;
 const ROOT_ZOOM = 11;
-const MAX_ZOOM = 17;
 const DEM_ZOOM = 14;
 const GRID = 32;
 
@@ -25,10 +25,33 @@ function sample(d, u, v) {
   return (at(i, j) * (1 - a) + at(i + 1, j) * a) * (1 - b) + (at(i, j + 1) * (1 - a) + at(i + 1, j + 1) * a) * b;
 }
 
+/** Assemble des volumes, les bosselle et assombrit leur base. */
+function shape(parts, bump, tone) {
+  const pos = [], index = [], col = [];
+  for (const g of parts) {
+    const base = pos.length / 3, p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), y = p.getY(i), z = p.getZ(i), k = bump(x, y, z, i % 7 + 1);
+      pos.push(x * k, y, z * k);
+      col.push(tone(y), tone(y), tone(y));
+    }
+    for (const i of g.index.array) index.push(base + i);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setIndex(index);
+  g.computeVertexNormals();
+  return g;
+}
+
 export class Terrain {
+  static treeMaterial = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   /** photos : fournisseur de tuiles (voir imagery.js), inutile pour lire seulement le relief. */
-  constructor(scene, lat, lon, photos = null) {
+  constructor(scene, lat, lon, photos = null, maxZoom = 18) {
     this.source = photos;
+    this.maxZoom = Math.min(maxZoom, Math.max(17, photos?.max ?? 17));
+    this.version = 0;           // change quand une photo plus fine arrive près du sol
     this.clearings = [];        // zones sans arbres : { x, z, r }
     this.group = new THREE.Group();
     scene.add(this.group);
@@ -68,9 +91,9 @@ export class Terrain {
     return { x: Math.floor(tx), y: Math.floor(ty), u: tx - Math.floor(tx), v: ty - Math.floor(ty) };
   }
 
-  node(z, x, y) {
+  node(z, x, y, parent = null) {
     const [x0, z0] = this.corner(z, x, y), [x1, z1] = this.corner(z, x + 1, y + 1);
-    return { z, x, y, x0, z0, x1, z1, mesh: null, state: 'empty', children: null };
+    return { z, x, y, parent, px: null, x0, z0, x1, z1, mesh: null, state: 'empty', children: null };
   }
 
   dem(z, x, y) {
@@ -119,78 +142,126 @@ export class Terrain {
   async build(n) {
     n.state = 'loading';
     const dz = Math.min(n.z, DEM_ZOOM), m = 2 ** (n.z - dz);
-    const [d, img] = await Promise.all([
+    let [d, img] = await Promise.all([
       this.dem(dz, Math.floor(n.x / m), Math.floor(n.y / m)),
-      this.source.tile(n.z, n.x, n.y),
+      this.source.tile(n.z, n.x, n.y, n.z > 17),
     ]);
     if (this.disposed || n.state !== 'loading') return;
     if (!d) { n.state = 'failed'; n.retryAt = performance.now() + 5000; this.failures++; return; }
 
+    if (!img && n.z > 17) img = this.cropParent(n);
+
     const H = (u, v) => sample(d, ((n.x % m) + u) / m, ((n.y % m) + v) / m);
     const side = GRID + 3, size = n.x1 - n.x0;
     const geo = new THREE.PlaneGeometry(1, 1, side - 1, side - 1);
-    const pos = geo.attributes.position, uv = geo.attributes.uv;
+    const pos = geo.attributes.position, uv = geo.attributes.uv, nor = geo.attributes.normal;
+    const normal = new THREE.Vector3();
     for (let j = 0; j < side; j++) for (let k = 0; k < side; k++) {
       const u = Math.min(1, Math.max(0, (k - 1) / GRID)), v = Math.min(1, Math.max(0, (j - 1) / GRID));
       const skirt = k === 0 || j === 0 || k === side - 1 || j === side - 1;   // cache les raccords
       pos.setXYZ(j * side + k, n.x0 + size * u, H(u, v) - (skirt ? size * 0.04 : 0), n.z0 + (n.z1 - n.z0) * v);
       uv.setXY(j * side + k, u, 1 - v);
+      // Pente du sol, mesurée sur une dizaine de mètres : elle reçoit le soleil.
+      const e = Math.max(1 / GRID, 10 / size);
+      normal.set(H(u - e, v) - H(u + e, v), 2 * e * size, H(u, v - e) - H(u, v + e)).normalize();
+      nor.setXYZ(j * side + k, normal.x, normal.y, normal.z);
     }
     geo.computeBoundingSphere();
     let tex = null;
     if (img) {
       tex = new THREE.Texture(img);
       tex.colorSpace = THREE.SRGBColorSpace;
-      tex.anisotropy = 4;
+      tex.anisotropy = 8;
       tex.needsUpdate = true;
       this.photos++;
     }
-    n.mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: tex, color: tex ? 0xffffff : 0x56704a }));
+    n.mesh = new THREE.Mesh(geo, terrainMaterial(tex));
     n.mesh.visible = false;
     this.group.add(n.mesh);
-    if (img && n.z >= 16) this.plant(n, pixels(img), H);
+    if (img && n.z >= 16) {
+      const px = pixels(img);
+      this.plant(n, px, H);
+      if (n.z >= 17) { n.px = px; this.version++; }
+    }
     n.state = 'ready';
   }
 
-  /** Pose des arbres là où la photo est vert sombre. */
-  plant(n, px, H) {
-    let seed = (n.x * 31 + n.y * 17) % 2147483646 + 1;
-    const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-    const list = [], step = 8 / (n.x1 - n.x0);
-    for (let u = 0; u < 1; u += step) for (let v = 0; v < 1; v += step) {
-      const a = u + (rand() - 0.5) * step, b = v + (rand() - 0.5) * step;
-      if (a < 0 || a >= 1 || b < 0 || b >= 1) continue;
-      const wx = n.x0 + (n.x1 - n.x0) * a, wz = n.z0 + (n.z1 - n.z0) * b;
-      if (this.clearings.some(c => Math.hypot(wx - c.x, wz - c.z) < c.r)) continue;
-      const q = (((b * 256) | 0) * 256 + ((a * 256) | 0)) * 4, r = px[q], g = px[q + 1], bl = px[q + 2];
-      if (g < 105 && g > r + 3 && g > bl * 0.92 && bl < r + 10 && r < 90) list.push([a, b, 5 + rand() * 6, r, g, bl]);
-    }
-    if (!list.length) return;
-    const trees = new THREE.InstancedMesh(Terrain.treeGeometry(), new THREE.MeshLambertMaterial(), list.length);
-    const m = new THREE.Matrix4(), c = new THREE.Color(), q = new THREE.Quaternion();
-    list.forEach(([a, b, h, r, g, bl], i) => {
-      m.compose(new THREE.Vector3(n.x0 + (n.x1 - n.x0) * a, H(a, b) - 0.5, n.z0 + (n.z1 - n.z0) * b), q,
-        new THREE.Vector3(h * 0.8, h, h * 0.8));
-      trees.setMatrixAt(i, m);
-      trees.setColorAt(i, c.setRGB(r / 255, g / 255 * 1.05, bl / 255 * 0.8, THREE.SRGBColorSpace));
-    });
-    trees.computeBoundingSphere();
-    n.mesh.add(trees);
+  /** Morceau de la photo parente, quand la source n'a pas de cliché plus fin. */
+  cropParent(n) {
+    const from = n.parent?.mesh?.material.map?.image;
+    if (!from) return null;
+    const c = document.createElement('canvas');
+    c.width = c.height = 256;
+    const half = from.width / 2;
+    c.getContext('2d').drawImage(from, (n.x & 1) * half, (n.y & 1) * half, half, half, 0, 0, 256, 256);
+    return c;
   }
 
-  static treeGeometry() {
-    if (!Terrain.tree) {
-      const g = new THREE.ConeGeometry(0.34, 1, 6, 2);
-      g.translate(0, 0.5, 0);
-      const p = g.attributes.position;
-      for (let i = 0; i < p.count; i++) {
-        const k = 1 + 0.3 * Math.sin(i * 12.9);
-        p.setX(i, p.getX(i) * k); p.setZ(i, p.getZ(i) * k);
-      }
-      g.computeVertexNormals();
-      Terrain.tree = g;
+  /** Couleur [r, v, b] de la photo la plus fine chargée à cet endroit, ou null. */
+  colorAt(x, z) {
+    let n = this.roots.find(r => x >= r.x0 && x < r.x1 && z >= r.z0 && z < r.z1), best = null;
+    while (n) {
+      if (n.px) best = n;
+      n = n.children?.find(c => x >= c.x0 && x < c.x1 && z >= c.z0 && z < c.z1);
     }
-    return Terrain.tree;
+    if (!best) return null;
+    const q = (Math.floor((z - best.z0) / (best.z1 - best.z0) * 256) * 256 + Math.floor((x - best.x0) / (best.x1 - best.x0) * 256)) * 4;
+    return [best.px[q], best.px[q + 1], best.px[q + 2]];
+  }
+
+  /** Pose des arbres là où la photo est vert sombre. Leur place ne dépend pas de la finesse de la tuile. */
+  plant(n, px, H) {
+    const firs = [], leafy = [], STEP = 8, size = n.x1 - n.x0;
+    const hash = (i, j, k) => { const v = Math.sin(i * 127.1 + j * 311.7 + k * 74.7) * 43758.5453; return v - Math.floor(v); };
+    for (let i = Math.floor(n.x0 / STEP); i * STEP < n.x1; i++) for (let j = Math.floor(n.z0 / STEP); j * STEP < n.z1; j++) {
+      const wx = (i + hash(i, j, 1)) * STEP, wz = (j + hash(i, j, 2)) * STEP;
+      if (wx < n.x0 || wx >= n.x1 || wz < n.z0 || wz >= n.z1) continue;
+      if (this.clearings.some(c => Math.hypot(wx - c.x, wz - c.z) < c.r)) continue;
+      const a = (wx - n.x0) / size, b = (wz - n.z0) / (n.z1 - n.z0);
+      const q = (((b * 256) | 0) * 256 + ((a * 256) | 0)) * 4, r = px[q], g = px[q + 1], bl = px[q + 2];
+      if (!(g < 105 && g > r + 3 && g > bl * 0.92 && bl < r + 10 && r < 90)) continue;
+      const y = H(a, b), t = hash(i, j, 3);
+      // Résineux en altitude et dans les parties les plus sombres, feuillus ailleurs.
+      const fir = hash(i, j, 4) < Math.min(0.92, Math.max(0.12, (y - 350) / 900 + (62 - g) / 90));
+      (fir ? firs : leafy).push([wx, y - 0.4, wz, fir ? 8 + t * 9 : 6 + t * 5, hash(i, j, 5), r, g, bl]);
+    }
+    const m = new THREE.Matrix4(), c = new THREE.Color(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
+    const p = new THREE.Vector3(), s = new THREE.Vector3();
+    for (const [list, geometry, wide] of [[firs, Terrain.firGeometry(), 0.85], [leafy, Terrain.leafyGeometry(), 1.05]]) {
+      if (!list.length) continue;
+      const trees = new THREE.InstancedMesh(geometry, Terrain.treeMaterial, list.length);
+      list.forEach(([x, y, z, h, v, r, g, bl], i) => {
+        m.compose(p.set(x, y, z), q.setFromAxisAngle(up, v * 6.28), s.set(h * wide * (0.85 + v * 0.3), h, h * wide));
+        trees.setMatrixAt(i, m);
+        photoColor(c, r, g, bl * 0.8, 1.5 + v * 0.7);
+        if (list === leafy) { c.r *= 0.95 + v * 0.3; c.g *= 1.18; c.b *= 0.85; }
+        trees.setColorAt(i, c);
+      });
+      trees.computeBoundingSphere();
+      n.mesh.add(trees);
+    }
+  }
+
+  /** Sapin : trois jupes superposées, sombres dessous. */
+  static firGeometry() {
+    return Terrain.fir ??= shape([[0.06, 0.52, 0.27], [0.32, 0.46, 0.21], [0.62, 0.38, 0.14]].map(([y, h, r], k) => {
+      const g = new THREE.ConeGeometry(r, h, 7, 1, true);
+      g.rotateY(k * 0.7); g.translate(0, y + h / 2, 0);
+      return g;
+    }), (x, y, z, i) => 1 + 0.16 * Math.sin(i * 12.9), y => 0.5 + 0.75 * y);
+  }
+
+  /** Feuillu : houppier bosselé. */
+  static leafyGeometry() {
+    if (!Terrain.leafy) {
+      const balls = [[0, 0.68, 0, 0.27], [0.19, 0.46, 0.06, 0.24], [-0.14, 0.44, 0.15, 0.25], [-0.04, 0.5, -0.2, 0.23]];
+      Terrain.leafy = shape(balls.map(([x, y, z, r], i) => {
+        const g = new THREE.SphereGeometry(r, 6, 4);
+        g.rotateY(i); g.scale(1, 1.1, 1); g.translate(x, y, z);
+        return g;
+      }), (x, y, z) => 1 + 0.16 * Math.sin(x * 23 + z * 17) * Math.cos(z * 21 + y * 19), y => 0.3 + 0.95 * y);
+    }
+    return Terrain.leafy;
   }
 
   request(n, dist) {
@@ -203,22 +274,23 @@ export class Terrain {
     if (n.children) { n.children.forEach(c => this.free(c)); n.children = null; }
     if (n.mesh) {
       this.group.remove(n.mesh);
-      n.mesh.children.forEach(t => { t.material.dispose(); t.dispose(); });
+      n.mesh.children.forEach(t => t.dispose());
       n.mesh.geometry.dispose();
       n.mesh.material.map?.dispose();
       n.mesh.material.dispose();
       n.mesh = null;
     }
+    n.px = null;
     n.state = 'empty';
   }
 
   visit(n, x, z, detail) {
     const dx = Math.max(n.x0 - x, 0, x - n.x1), dz = Math.max(n.z0 - z, 0, z - n.z1);
     const dist = Math.hypot(dx, dz);
-    const split = n.z < MAX_ZOOM && dist < (n.x1 - n.x0) * detail;
+    const split = n.z < this.maxZoom && dist < (n.x1 - n.x0) * detail;
     if (n.state !== 'ready') { this.request(n, dist); return; }
     if (split) {
-      n.children ??= [0, 1, 2, 3].map(i => this.node(n.z + 1, n.x * 2 + (i & 1), n.y * 2 + (i >> 1)));
+      n.children ??= [0, 1, 2, 3].map(i => this.node(n.z + 1, n.x * 2 + (i & 1), n.y * 2 + (i >> 1), n));
       if (n.children.every(c => c.state === 'ready')) {
         n.mesh.visible = false;
         n.children.forEach(c => this.visit(c, x, z, detail));
