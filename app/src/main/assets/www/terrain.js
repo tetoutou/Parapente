@@ -1,7 +1,8 @@
 // Relief et photos aériennes chargés par tuiles autour du pilote.
 import * as THREE from './three.module.js';
 import { loadImage } from './imagery.js';
-import { terrainMaterial, photoColor } from './atmosphere.js';
+import { KIND } from './trees.js';
+import { terrainMaterial } from './atmosphere.js';
 
 const R = 6378137;
 const WORLD = 2 * Math.PI * R;
@@ -25,30 +26,10 @@ function sample(d, u, v) {
   return (at(i, j) * (1 - a) + at(i + 1, j) * a) * (1 - b) + (at(i, j + 1) * (1 - a) + at(i + 1, j + 1) * a) * b;
 }
 
-/** Assemble des volumes, les bosselle et assombrit leur base. */
-function shape(parts, bump, tone) {
-  const pos = [], index = [], col = [];
-  for (const g of parts) {
-    const base = pos.length / 3, p = g.attributes.position;
-    for (let i = 0; i < p.count; i++) {
-      const x = p.getX(i), y = p.getY(i), z = p.getZ(i), k = bump(x, y, z, i % 7 + 1);
-      pos.push(x * k, y, z * k);
-      col.push(tone(y), tone(y), tone(y));
-    }
-    for (const i of g.index.array) index.push(base + i);
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  g.setIndex(index);
-  g.computeVertexNormals();
-  return g;
-}
-
 export class Terrain {
-  static treeMaterial = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   /** photos : fournisseur de tuiles (voir imagery.js), inutile pour lire seulement le relief. */
-  constructor(scene, lat, lon, photos = null, maxZoom = 18) {
+  constructor(scene, lat, lon, photos = null, maxZoom = 18, forest = null) {
+    this.forest = forest;
     this.source = photos;
     this.maxZoom = Math.min(maxZoom, Math.max(17, photos?.max ?? 17));
     this.version = 0;           // change quand une photo plus fine arrive près du sol
@@ -186,7 +167,7 @@ export class Terrain {
     n.mesh = new THREE.Mesh(geo, terrainMaterial(tex));
     n.mesh.visible = false;
     this.group.add(n.mesh);
-    if (img && n.z >= 16) {
+    if (img && this.forest && n.z >= 15) {
       const px = pixels(img);
       this.plant(n, px, H);
       if (n.z >= 17) { n.px = px; this.version++; }
@@ -217,59 +198,70 @@ export class Terrain {
     return [best.px[q], best.px[q + 1], best.px[q + 2]];
   }
 
-  /** Pose des arbres là où la photo est vert sombre. Leur place ne dépend pas de la finesse de la tuile. */
+  /** Largeur d'une tuile, en mètres. */
+  width(zoom) { return WORLD / 2 ** zoom * this.k; }
+
+  /** Appelle visit avec les arbres affichés des tuiles à moins de d mètres. */
+  eachForest(x, z, d, visit) {
+    const go = n => {
+      if (x < n.x0 - d || x > n.x1 + d || z < n.z0 - d || z > n.z1 + d) return;
+      if (n.mesh?.visible) n.mesh.children.forEach(t => visit(t.geometry)); else n.children?.forEach(go);
+    };
+    this.roots.forEach(go);
+  }
+
+  /**
+   * Pose des arbres là où la photo est vert sombre. Leur place ne dépend pas de la finesse de la tuile.
+   * Au loin (zoom 15), seul un arbre sur deux est gardé, un peu plus gros.
+   */
   plant(n, px, H) {
-    const firs = [], leafy = [], STEP = 8, size = n.x1 - n.x0;
+    const list = [], STEP = 8, size = n.x1 - n.x0, far = n.z === 15;
     const hash = (i, j, k) => { const v = Math.sin(i * 127.1 + j * 311.7 + k * 74.7) * 43758.5453; return v - Math.floor(v); };
+    // Bruit doux : les espèces poussent par peuplements.
+    const stand = (x, z) => {
+      const i = Math.floor(x / 70), j = Math.floor(z / 70), a = x / 70 - i, b = z / 70 - j;
+      return (hash(i, j, 9) * (1 - a) + hash(i + 1, j, 9) * a) * (1 - b) + (hash(i, j + 1, 9) * (1 - a) + hash(i + 1, j + 1, 9) * a) * b;
+    };
+    const wooded = q => { const r = px[q], g = px[q + 1], b = px[q + 2]; return g < 105 && g > r + 3 && g > b * 0.92 && b < r + 10 && r < 90; };
+    // Forêt d'un versant à l'ombre : bleu très sombre sur la photo, sans être de l'eau.
+    const shady = q => { const r = px[q], g = px[q + 1], b = px[q + 2]; return Math.max(r, g, b) < 88 && Math.abs(g - r) < 16 && b >= r - 4 && b < r + 34; };
+    const meter = 256 / size;
+    const inShade = (u, v, a, b) => [[14, 0], [-14, 0], [0, 14], [0, -14]].every(([du, dv]) => {
+      const s = (Math.min(255, Math.max(0, Math.round(v + dv * meter))) * 256 + Math.min(255, Math.max(0, Math.round(u + du * meter)))) * 4;
+      return shady(s) || wooded(s);
+    }) && Math.hypot(H(a + 20 / size, b) - H(a - 20 / size, b), H(a, b + 20 / size) - H(a, b - 20 / size)) > 40 * 0.12;
     for (let i = Math.floor(n.x0 / STEP); i * STEP < n.x1; i++) for (let j = Math.floor(n.z0 / STEP); j * STEP < n.z1; j++) {
+      const extra = hash(i, j, 6) > 0.5;
+      if (far && extra) continue;
       const wx = (i + hash(i, j, 1)) * STEP, wz = (j + hash(i, j, 2)) * STEP;
       if (wx < n.x0 || wx >= n.x1 || wz < n.z0 || wz >= n.z1) continue;
       if (this.clearings.some(c => Math.hypot(wx - c.x, wz - c.z) < c.r)) continue;
-      const a = (wx - n.x0) / size, b = (wz - n.z0) / (n.z1 - n.z0);
-      const q = (((b * 256) | 0) * 256 + ((a * 256) | 0)) * 4, r = px[q], g = px[q + 1], bl = px[q + 2];
-      if (!(g < 105 && g > r + 3 && g > bl * 0.92 && bl < r + 10 && r < 90)) continue;
-      const y = H(a, b), t = hash(i, j, 3);
-      // Résineux en altitude et dans les parties les plus sombres, feuillus ailleurs.
-      const fir = hash(i, j, 4) < Math.min(0.92, Math.max(0.12, (y - 350) / 900 + (62 - g) / 90));
-      (fir ? firs : leafy).push([wx, y - 0.4, wz, fir ? 8 + t * 9 : 6 + t * 5, hash(i, j, 5), r, g, bl]);
+      const a = (wx - n.x0) / size, b = (wz - n.z0) / (n.z1 - n.z0), u = (a * 256) | 0, v = (b * 256) | 0, q = (v * 256 + u) * 4;
+      const shade = !wooded(q);
+      if (shade && !(shady(q) && inShade(u, v, a, b))) continue;
+      // Couleur adoucie avec les voisins ; un arbre isolé est plutôt un feuillu ou un buisson.
+      let r = 0, g = 0, bl = 0, k = 0, around = 0;
+      for (const [du, dv] of [[0, 0], [7, 0], [-7, 0], [0, 7], [0, -7]]) {
+        const uu = Math.round(u + du * meter), vv = Math.round(v + dv * meter);
+        if (uu < 0 || vv < 0 || uu > 255 || vv > 255) { around++; continue; }
+        const s = (vv * 256 + uu) * 4;
+        if (!wooded(s)) continue;
+        const w = du || dv ? 1 : 2;
+        r += px[s] * w; g += px[s + 1] * w; bl += px[s + 2] * w; k += w; around++;
+      }
+      if (shade) { r = 44; g = 53; bl = 38; around = 5; } else { r /= k; g /= k; bl /= k; }
+      const y = H(a, b), t = hash(i, j, 3), pick = hash(i, j, 5), alone = around < 3;
+      const cold = Math.min(1, Math.max(0, (y - 1700) / 600));      // vers la limite des forêts, les arbres rapetissent
+      const fir = Math.min(0.96, Math.max(0.04, (y - 450) / 900 + (62 - g) / 80 + (stand(wx, wz) - 0.5) * 1.5 - (alone && y < 1200 ? 0.5 : 0)));
+      const choose = kinds => kinds[Math.floor(pick * kinds.length)];
+      let kind, h;
+      if (alone && hash(i, j, 7) < 0.35 || hash(i, j, 7) < cold * 0.6) { kind = KIND.bush[0]; h = 2.2 + t * 2.5; }
+      else if (hash(i, j, 4) < fir) { kind = hash(i, j, 8) < (y < 900 ? 0.4 : 0.12) ? KIND.pine[0] : choose(KIND.spruce); h = 10 + t * 11; }
+      else if (hash(i, j, 8) < 0.06 && y < 900) { kind = KIND.poplar[0]; h = 13 + t * 8; }
+      else { kind = choose(KIND.leafy); h = (alone ? 6 : 8.5) + t * 7; }
+      list.push([wx, y - 0.25, wz, h * (1 - 0.5 * cold) * (far ? 1.15 : 1), kind, pick * 7 % 1, extra, r, g, bl * 0.85]);
     }
-    const m = new THREE.Matrix4(), c = new THREE.Color(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
-    const p = new THREE.Vector3(), s = new THREE.Vector3();
-    for (const [list, geometry, wide] of [[firs, Terrain.firGeometry(), 0.85], [leafy, Terrain.leafyGeometry(), 1.05]]) {
-      if (!list.length) continue;
-      const trees = new THREE.InstancedMesh(geometry, Terrain.treeMaterial, list.length);
-      list.forEach(([x, y, z, h, v, r, g, bl], i) => {
-        m.compose(p.set(x, y, z), q.setFromAxisAngle(up, v * 6.28), s.set(h * wide * (0.85 + v * 0.3), h, h * wide));
-        trees.setMatrixAt(i, m);
-        photoColor(c, r, g, bl * 0.8, 1.5 + v * 0.7);
-        if (list === leafy) { c.r *= 0.95 + v * 0.3; c.g *= 1.18; c.b *= 0.85; }
-        trees.setColorAt(i, c);
-      });
-      trees.computeBoundingSphere();
-      n.mesh.add(trees);
-    }
-  }
-
-  /** Sapin : trois jupes superposées, sombres dessous. */
-  static firGeometry() {
-    return Terrain.fir ??= shape([[0.06, 0.52, 0.27], [0.32, 0.46, 0.21], [0.62, 0.38, 0.14]].map(([y, h, r], k) => {
-      const g = new THREE.ConeGeometry(r, h, 7, 1, true);
-      g.rotateY(k * 0.7); g.translate(0, y + h / 2, 0);
-      return g;
-    }), (x, y, z, i) => 1 + 0.16 * Math.sin(i * 12.9), y => 0.5 + 0.75 * y);
-  }
-
-  /** Feuillu : houppier bosselé. */
-  static leafyGeometry() {
-    if (!Terrain.leafy) {
-      const balls = [[0, 0.68, 0, 0.27], [0.19, 0.46, 0.06, 0.24], [-0.14, 0.44, 0.15, 0.25], [-0.04, 0.5, -0.2, 0.23]];
-      Terrain.leafy = shape(balls.map(([x, y, z, r], i) => {
-        const g = new THREE.SphereGeometry(r, 6, 4);
-        g.rotateY(i); g.scale(1, 1.1, 1); g.translate(x, y, z);
-        return g;
-      }), (x, y, z) => 1 + 0.16 * Math.sin(x * 23 + z * 17) * Math.cos(z * 21 + y * 19), y => 0.3 + 0.95 * y);
-    }
-    return Terrain.leafy;
+    if (list.length) n.mesh.add(this.forest.tile(list));
   }
 
   request(n, dist) {
@@ -282,7 +274,7 @@ export class Terrain {
     if (n.children) { n.children.forEach(c => this.free(c)); n.children = null; }
     if (n.mesh) {
       this.group.remove(n.mesh);
-      n.mesh.children.forEach(t => t.dispose());
+      n.mesh.children.forEach(t => t.geometry.dispose());
       n.mesh.geometry.dispose();
       n.mesh.material.map?.dispose();
       n.mesh.material.dispose();

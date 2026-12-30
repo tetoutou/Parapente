@@ -5,6 +5,7 @@ import { createGlider } from './glider.js';
 import { SITES } from './sites.js';
 import { photosFor } from './imagery.js';
 import { SUN, shared, quality, createSky, cloudMaterials } from './atmosphere.js';
+import { Forest } from './trees.js';
 import { Grass } from './grass.js';
 import { Buildings } from './buildings.js';
 import { AirView } from './airview.js';
@@ -45,6 +46,9 @@ scene.add(sky);
   pmrem.dispose();
 }
 
+const forest = new Forest(renderer);
+// Android peut vider la mémoire graphique : on refait alors les images des arbres.
+$('view').addEventListener('webglcontextrestored', () => { forest.uniforms.uViews.value = forest.photograph(renderer); });
 let grass = null, buildings = null, airView = null;
 const glider = createGlider();
 glider.visible = false;
@@ -534,7 +538,8 @@ async function start() {
   if (mine !== session) return;
   $('photoCredit').textContent = `Photos : ${photos.credit}`;
   quality.fine = fine();
-  terrain = new Terrain(scene, ...site.takeoff, photos, fine() ? 19 : 18);
+  terrain = new Terrain(scene, ...site.takeoff, photos, fine() ? 19 : 18, forest);
+  forest.attach(scene, fine() ? 150 : 85, fine() ? 900 : 260);
   grass?.dispose();
   grass = fine() ? new Grass(scene, DESKTOP ? 130 : 90, 0.7) : new Grass(scene, 52, 0.85);
   buildings?.dispose();
@@ -778,6 +783,7 @@ function frame(now) {
     terrainTimer -= dt;
     if (terrainTimer <= 0) { terrainTimer = 0.25; 
       terrain.update(pilot.x, pilot.z, detail());
+      forest.update(terrain, camera, detail());
       // Le relief d'abord, mais les bâtiments n'attendent pas plus de quelques secondes.
       if (state === 'flying') { const calm = terrain.busy < 10; if (calm || now - began > 6000) buildings.update(pilot.x, pilot.z, calm ? 2 : 1); }
       // Où sera le pilote dans 8 secondes ?
@@ -885,5 +891,5 @@ window.onBack = () => {
   if (state === 'flying') screen('paused'); else menu();
   return true;
 };
-window.game = { get launch() { return launch; }, get state() { return state; }, get pilot() { return pilot; }, get terrain() { return terrain; }, get weather() { return weather; }, get buildings() { return buildings; }, get airView() { return airView; } };
+window.game = { get launch() { return launch; }, get state() { return state; }, get pilot() { return pilot; }, get terrain() { return terrain; }, get weather() { return weather; }, get buildings() { return buildings; }, get airView() { return airView; }, get forest() { return forest; }, renderer };
 requestAnimationFrame(frame);

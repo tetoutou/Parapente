@@ -24,7 +24,7 @@ Pour reconstruire (Go nécessaire, donne aussi la version Linux) : `./desktop/bu
 Une vraie sellette et de vraies commandes de frein peuvent piloter le jeu sur ordinateur, avec un petit
 boîtier USB à fabriquer : [matériel, câblage, montage et réglage](simulateur/README.md).
 
-## État : prototype (0.10)
+## État : prototype (0.11)
 
 - Décollage de n'importe où dans le monde, choisi sur une carte ou par une recherche
 - Décollage à pied (gonflage, temporisation, course) ou treuillé
@@ -39,8 +39,9 @@ boîtier USB à fabriquer : [matériel, câblage, montage et réglage](simulateu
 - Vent, thermiques (signalés par des cumulus), ascendance de pente, turbulences sous le vent
 - Atterrissage noté, variomètre sonore, trois vues
 - Vue « Air » pour débuter : filets de vent, zones qui montent, qui descendent, et rotors
+- Forêts d'épicéas, pins, feuillus, peupliers et buissons, placées d'après la photo aérienne et l'altitude
 - Bâtiments en 3D avec leurs vraies formes et hauteurs, collisions comprises
-- Relief éclairé par le soleil, brume, eau animée avec reflets, herbe et arbres en volume, ombres de la voile et des nuages
+- Relief éclairé par le soleil, brume, eau animée avec reflets, herbe en volume, ombres de la voile et des nuages
 - Paysage « Rapide » ou « Détaillé » au choix ; la netteté s'adapte si l'appareil peine
 - Cartes téléchargées en vol puis gardées sur le téléphone
 
@@ -51,7 +52,7 @@ Les positions des décollages et atterrissages sont approximatives.
 
 ## Installer
 
-**[Télécharger parapente-0.10.apk](https://github.com/tetoutou/Parapente/raw/main/apk/parapente-0.10.apk)**
+**[Télécharger parapente-0.11.apk](https://github.com/tetoutou/Parapente/raw/main/apk/parapente-0.11.apk)**
 
 Autre possibilité, pour la toute dernière version :
 Onglet **Actions** du dépôt → dernier lancement « APK » → `parapente-apk`, à décompresser,
